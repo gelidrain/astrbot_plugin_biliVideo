@@ -28,6 +28,7 @@ from ..parsing.message_router import (
 )
 from ..parsing.triggers import TriggerSet
 from ..parsing.url_extractor import (
+    extract_long_url,
     extract_short_url,
     extract_video_key,
     is_bilibili_domain,
@@ -75,8 +76,10 @@ async def handle_auto_detect(
     if not key:
         return
 
+    bvid = key.partition("?")[0]
+    services.logger.debug(f"auto-detect resolved bvid={bvid}")
     try:
-        info = await get_video_info(services.http_client, key.partition("?")[0])
+        info = await get_video_info(services.http_client, bvid)
         info = info.for_key(key)
     except BiliVideoError as exc:
         services.logger.warning(f"video info fetch failed: {exc}")
@@ -130,11 +133,6 @@ async def _resolve_video_key(
     if not bili_url and ctx.raw_message.strip().startswith("{"):
         bili_url = url_from_card(ctx.raw_message)
 
-    # 4. text-based extraction
-    text_pool = ctx.plain_text
-    if allow_full_text and ctx.raw_message:
-        text_pool = f"{text_pool} {ctx.raw_message}"
-
     if bili_url:
         key = extract_video_key(bili_url)
         if key:
@@ -146,11 +144,19 @@ async def _resolve_video_key(
                 if key:
                     return key
 
-    key = extract_video_key(text_pool)
+    # QQ message IDs can contain BV-like tokens. Only accept bare IDs in user text.
+    key = extract_video_key(ctx.plain_text)
     if key:
         return key
 
-    short_url = extract_short_url(text_pool)
+    short_url = extract_short_url(ctx.plain_text)
+    if not short_url and allow_full_text:
+        long_url = extract_long_url(ctx.raw_message)
+        if long_url:
+            key = extract_video_key(long_url)
+            if key:
+                return key
+        short_url = extract_short_url(ctx.raw_message)
     if short_url:
         resolved = await services.http_client.follow_redirect(short_url)
         if resolved:

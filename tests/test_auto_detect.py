@@ -1,7 +1,7 @@
 """Independent video and progress messages during automatic summaries."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -37,7 +37,7 @@ async def test_auto_detect_messages(monkeypatch, settings, fail, expected):
     if fail:
         run.side_effect = BiliVideoError("internal", user_message="总结失败")
     services = SimpleNamespace(
-        config=config, enable_miniapp_detect=True, http_client=None,
+        config=config, enable_miniapp_detect=True, logger=Mock(), http_client=None,
         inflight=SimpleNamespace(run=run),
     )
 
@@ -73,9 +73,48 @@ async def test_napcat_json_without_text_resolves_part(monkeypatch):
     services = SimpleNamespace(
         config=PluginConfig.from_mapping({"detect": {"detect_auto_summary": True,
                                                      "detect_show_video_info": False}}),
-        enable_miniapp_detect=True, http_client=http, inflight=SimpleNamespace(run=run),
+        enable_miniapp_detect=True, logger=Mock(), http_client=http, inflight=SimpleNamespace(run=run),
         orchestrator=SimpleNamespace(generate=generate),
     )
     assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == [TIP, "结果"]
     fetch.assert_awaited_once_with(http, base.bvid)
     generate.assert_awaited_once_with(base.url + "?p=3")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_id", ["ordinary", "prefixBVabcdefghij123"])
+async def test_share_short_url_ignores_qq_message_id(monkeypatch, message_id):
+    short = "https://b23.tv/EnMoVzi"
+    text = f"【水冷才买几个月就缩缸了？-哔哩哔哩】 {short}"
+    raw = SimpleNamespace(id=message_id, content=text)
+    event = SimpleNamespace(message_str=text, message_obj=SimpleNamespace(raw_message=raw))
+    bvid = "BV1L6mRznENX"
+    redirect = AsyncMock(return_value=f"https://www.bilibili.com/video/{bvid}?p=2")
+    http = SimpleNamespace(follow_redirect=redirect)
+    services = SimpleNamespace(
+        config=PluginConfig.from_mapping({"detect": {"detect_show_video_info": True}}),
+        enable_miniapp_detect=True, logger=Mock(), http_client=http,
+    )
+    fetch = AsyncMock(side_effect=BiliVideoError("request failed"))
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+
+    assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == []
+    redirect.assert_awaited_once_with(short)
+    fetch.assert_awaited_once_with(http, bvid)
+    services.logger.debug.assert_called_once_with(f"auto-detect resolved bvid={bvid}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("plain", "raw", "expected"),
+    [
+        ("你好", "id=prefixBVabcdefghij123", None),
+        ("BV1L6mRznENX", "id=prefixBVabcdefghij123", "BV1L6mRznENX"),
+        ("", "id=BVabcdefghij https://www.bilibili.com/video/BV1L6mRznENX?p=2", "BV1L6mRznENX?p=2"),
+    ],
+)
+async def test_only_accept_bare_bvid_in_message_text(plain, raw, expected):
+    ctx = auto_detect.parse_event(
+        SimpleNamespace(message_str=plain, message_obj=SimpleNamespace(raw_message=raw))
+    )
+    assert await auto_detect._resolve_video_key(None, ctx, allow_full_text=True) == expected
