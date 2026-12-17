@@ -4,6 +4,25 @@ All notable changes to this plugin are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- `render_backend` option (`auto` / `playwright` / `astrbot`). The default stays
+  `auto`, so existing installs render as before. The other two capture a new
+  HTML template and fall back to `auto` when they are unavailable:
+  - `playwright` uses a local Chromium. It needs a separate
+    `pip install playwright` and `playwright install chromium`.
+  - `astrbot` uses AstrBot's native `html_render` service. It needs no
+    installation, but sends the summary text to the configured service (the
+    public AstrBot one by default).
+- `render_theme` option for the new template: `light` (default), `dark`, `paper`,
+  `pink`, and `card`.
+- The new template parses Chinese emphasis such as `**重点：**内容`, which plain
+  CommonMark leaves as literal asterisks, and does not mistake prices like
+  `$5 涨到 $10` for formulas.
+- New Python dependency: `jinja2` (already required by AstrBot).
+
 ## v2.1.0 (2026-08-29) — Markdown/LaTeX 渲染与结构化时间戳
 
 > Feature release from

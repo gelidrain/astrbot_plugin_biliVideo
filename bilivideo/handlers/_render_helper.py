@@ -31,8 +31,8 @@ async def render_note_components(
 ) -> list[Any] | str:
     """Convert Markdown to image components or raw text — never raises.
 
-    wkhtmltoimage or Python image rendering can take seconds,
-    so it runs in a worker thread to keep the event loop responsive.
+    Image rendering can take seconds (and Playwright's sync API refuses to
+    run inside an event loop), so it runs in a worker thread to keep the event loop responsive.
 
     Any unexpected failure (a renderer surprise, a filesystem error while
     validating an output path, an AstrBot component constructor blowing up,

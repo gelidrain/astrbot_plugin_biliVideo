@@ -48,7 +48,7 @@ biliVideo v2.0 是一次**完全重写**的工程升级。主要目标:
 
 | 类别 | 特性 |
 | --- | --- |
-| 输出 | wkhtml HTML/CSS 卡片 / Python Markdown + LaTeX 后备 / 纯文本回退 / 合并转发模式 |
+| 输出 | Playwright / AstrBot 文转图长图(可选,5 种主题) / wkhtml HTML/CSS 卡片 / Python Markdown + LaTeX 后备 / 纯文本回退 / 合并转发模式 |
 | 总结 | 简洁 / 详细 / 专业 三种风格;AstrBot 工具调用稳定约束章节时间戳 |
 | 输入 | 完整链接、短链、BV 号、UID、空间链接、UP 主昵称 |
 | 智能 | 自动识别小程序/链接/短链;**触发关键词**配置化 |
@@ -87,6 +87,43 @@ apt install -y wkhtmltopdf fonts-wqy-zenhei
 
 未检测到 `wkhtmltoimage` 时无需额外配置,会自动启用纯 Python 后备渲染。
 
+### 可选增强:Playwright(Chromium)渲染
+
+把「🎨 渲染输出 → 渲染方式」(`render_backend`)设为 `playwright`,总结图片会改用 Chromium 渲染的简洁模板。先在 AstrBot 所用的 Python 环境里安装 Playwright 与浏览器:
+
+```bash
+pip install playwright
+```
+
+```bash
+python -m playwright install --with-deps chromium
+```
+
+- `--with-deps` 会在 Debian / Ubuntu 上一并安装浏览器所需的系统库和字体(需要 root 权限);macOS / Windows 可省略。
+- Docker 中重建容器后需要重新安装浏览器,或将其写进自己的镜像。
+- 没有安装包、浏览器无法启动或渲染失败时,自动回退到 `auto` 的渲染方式,原因可用 `/总结状态` 或日志查看。
+- 模板按固定比例排版,`image_width` 只影响清晰度。版式在 `bilivideo/render/note.html.j2`,主题配色在 `bilivideo/render/theme.py`,可直接修改,重启 AstrBot 后生效。
+- 页面不执行脚本、不访问网络:原始 HTML 会按文字显示,Markdown 图片显示为 `[图片: 描述]`。
+
+### 可选增强:AstrBot 原生文转图服务
+
+把 `render_backend` 设为 `astrbot`,会通过 AstrBot 的 `html_render` 接口渲染与 Playwright 方案相同的模板,本机无需安装浏览器。
+
+- **隐私**:总结全文会发送到文转图服务。默认使用 AstrBot 官方公共服务;需要自行掌控数据时,可部署 [astrbot-t2i-service](https://github.com/AstrBotDevs/astrbot-t2i-service),并在 AstrBot 默认配置文件的文转图设置中填写服务地址(`t2i_endpoint`)。
+- 依赖网络,每张图通常需要几秒。服务不可用、限流或单页超过 60 秒时,自动回退到 `auto` 的渲染方式,原因可用 `/总结状态` 或日志查看。
+
+### 图片主题
+
+`render_backend` 为 `playwright` 或 `astrbot` 时,可用 `render_theme` 切换主题:
+
+| 主题 | 说明 |
+| --- | --- |
+| `light` | 浅色简洁(默认) |
+| `dark` | 深色 |
+| `paper` | 暖色纸张,标题居中 |
+| `pink` | B 站粉,实色标题栏 |
+| `card` | 灰底白卡片,每章一张卡片 |
+
 ### 可选增强:系统中文字体
 
 内建字型为 GB2312 子集,已覆盖绝大多数简体中文。若需繁体 / 日文 / 生僻字的完整覆盖,装一个系统 CJK 字体即可(会被优先使用):
@@ -97,7 +134,7 @@ apt install -y fonts-noto-cjk    # 或 fonts-wqy-zenhei
 
 > 纯文本模式:把 `output_image` 设为 `false` 即可完全免图片渲染依赖。
 
-> wkhtml 和纯 Python 后备模式共用 Matplotlib MathText 的 TeX 子集,覆盖分数、根式、上下标、求和、积分、希腊字母和 `\text{}` 等常见总结场景。wkhtml 模式会将公式预渲染为内嵌透明图片,不需要 JavaScript 或网络资源。
+> 所有图片渲染方式共用 Matplotlib MathText 的 TeX 子集,覆盖分数、根式、上下标、求和、积分、希腊字母和 `\text{}` 等常见总结场景。wkhtml 模式会将公式预渲染为内嵌透明图片,不需要 JavaScript 或网络资源。
 
 ---
 
@@ -205,6 +242,8 @@ AI 自动组合调用两个工具:`bilibili_search_list` 与 `bilibili_search_do
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
 | `output_image` | `true` | 总结以图片形式发送 |
+| `render_backend` | `auto` | `auto`:有 `wkhtmltoimage` 时使用它,否则纯 Python 渲染 / `playwright`:本机 Chromium 渲染新版模板,需[额外安装](#可选增强playwrightchromium渲染) / `astrbot`:用 [AstrBot 文转图服务](#可选增强astrbot-原生文转图服务)渲染同一模板,总结内容会发送到该服务。后两种不可用时回退到 `auto` |
+| `render_theme` | `light` | [图片主题](#图片主题):`light` / `dark` / `paper` / `pink` / `card`,仅 `playwright` 和 `astrbot` 渲染方式生效 |
 | `note_style` | `professional` | `concise`:最多 8 个单句核心观点 / `detailed`:最多 20 章完整记录 / `professional`:最多 12 章结构化分析 |
 | `enable_link` | `true` | 在总结中嵌入时间戳标记 |
 | `enable_summary` | `true` | 末尾添加 AI 总结段落 |

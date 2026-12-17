@@ -138,7 +138,22 @@
         "type": "bool",
         "default": true,
         "description": "图片输出",
-        "hint": "检测到 wkhtmltoimage 时使用 HTML/CSS 高保真渲染,否则使用纯 Python Markdown + LaTeX 渲染。关闭则回退纯文本"
+        "hint": "关闭后以纯文本发送总结"
+      },
+      "render_backend": {
+        "type": "string",
+        "default": "auto",
+        "options": ["auto", "playwright", "astrbot"],
+        "description": "渲染方式",
+        "hint": "auto=检测到 wkhtmltoimage 时使用它，否则使用纯 Python 渲染 / playwright=用本机 Chromium 渲染新版模板，需先在 AstrBot 的 Python 环境中执行 pip install playwright 和 python -m playwright install --with-deps chromium / astrbot=用 AstrBot 原生文转图服务渲染同一模板，无需安装，但总结内容会发送到该服务（默认是官方公共服务，可在 AstrBot 配置中改为自建地址）。后两种不可用时自动回退到 auto"
+      },
+      "render_theme": {
+        "type": "string",
+        "default": "light",
+        "options": ["light", "dark", "paper", "pink", "card"],
+        "labels": ["浅色", "深色", "纸张", "粉色", "卡片"],
+        "description": "图片主题",
+        "hint": "仅在渲染方式为 playwright 或 astrbot 时生效。light=浅色简洁 / dark=深色 / paper=暖色纸张 / pink=B 站粉 / card=灰底白卡片"
       },
       "enable_auto_split": {
         "type": "bool",
@@ -160,7 +175,7 @@
         "min": 800,
         "max": 2400,
         "description": "图片宽度(像素)",
-        "hint": "推荐 850~1000；过宽会导致 QQ/聊天窗口右侧留白或缩放异常"
+        "hint": "推荐 850~1000；过宽会导致 QQ/聊天窗口右侧留白或缩放异常。playwright 和 astrbot 模式按比例缩放排版，调大只提高清晰度"
       }
     }
   },

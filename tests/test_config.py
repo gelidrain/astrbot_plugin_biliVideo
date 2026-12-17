@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from bilivideo.core.config import PluginConfig
+from bilivideo.core.constants import RENDER_THEMES
+from bilivideo.render.theme import NOTE_THEMES
 
 
 def test_defaults() -> None:
@@ -29,6 +34,13 @@ def test_image_width_clamps_but_keeps_explicit_custom_width() -> None:
 def test_invalid_enum_falls_back() -> None:
     cfg = PluginConfig.from_mapping({"note_style": "invalid"})
     assert cfg.note_style == "professional"
+
+
+def test_render_backend_defaults_to_auto_and_rejects_unknown() -> None:
+    assert PluginConfig.from_mapping({}).render_backend == "auto"
+    nested = PluginConfig.from_mapping({"render": {"render_backend": "playwright"}})
+    assert nested.render_backend == "playwright"
+    assert PluginConfig.from_mapping({"render_backend": "invalid"}).render_backend == "auto"
 
 
 def test_int_clamps_within_range() -> None:
@@ -79,3 +91,13 @@ def test_flat_config_still_supported() -> None:
     cfg = PluginConfig.from_mapping({"debug_mode": True, "max_note_length": 800})
     assert cfg.debug_mode is True
     assert cfg.max_note_length == 800
+
+
+def test_render_themes_match_between_schema_config_and_renderer() -> None:
+    schema = json.loads((Path(__file__).parents[1] / "_conf_schema.json").read_text(encoding="utf-8"))
+    option = schema["render"]["items"]["render_theme"]
+
+    assert tuple(option["options"]) == RENDER_THEMES == tuple(NOTE_THEMES)
+    assert len(option["labels"]) == len(option["options"])
+    assert PluginConfig.from_mapping({"render_theme": "dark"}).render_theme == "dark"
+    assert PluginConfig.from_mapping({"render_theme": "invalid"}).render_theme == "light"

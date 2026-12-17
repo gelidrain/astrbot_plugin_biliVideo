@@ -13,7 +13,14 @@ from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 from typing import Any
 
-from .constants import ACCESS_MODES, LLM_PROVIDERS, NOTE_STYLES, QUALITY_TO_KBPS
+from .constants import (
+    ACCESS_MODES,
+    LLM_PROVIDERS,
+    NOTE_STYLES,
+    QUALITY_TO_KBPS,
+    RENDER_BACKENDS,
+    RENDER_THEMES,
+)
 
 # Default trigger keywords kept here so it can be exercised in tests without
 # dragging in the rest of the plugin.
@@ -135,6 +142,8 @@ class PluginConfig:
 
     # rendering ----------------------------------------------------------
     output_image: bool = True
+    render_backend: str = "auto"
+    render_theme: str = "light"
     enable_auto_split: bool = True
     max_cards_per_image: int = 6
     image_width: int = 900
@@ -223,6 +232,12 @@ class PluginConfig:
             ),
             subtitle_langs=_split_csv(flat.get("subtitle_langs")) or d("subtitle_langs"),
             output_image=_coerce_bool(flat.get("output_image"), d("output_image")),
+            render_backend=_coerce_str(
+                flat.get("render_backend"), d("render_backend"), options=RENDER_BACKENDS
+            ),
+            render_theme=_coerce_str(
+                flat.get("render_theme"), d("render_theme"), options=RENDER_THEMES
+            ),
             enable_auto_split=_coerce_bool(flat.get("enable_auto_split"), d("enable_auto_split")),
             max_cards_per_image=_coerce_int(
                 flat.get("max_cards_per_image"), d("max_cards_per_image"), lo=2, hi=12

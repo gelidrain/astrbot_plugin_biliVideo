@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+{% if cjk_font %}
+@font-face { font-family: "Note CJK"; src: url("{{ cjk_font }}"); }
+{% endif %}
+{% if mono_font %}
+@font-face { font-family: "Note Mono"; src: url("{{ mono_font }}"); }
+{% endif %}
+
+:root {
+  --background: {{ colors.background }};
+  --ink: {{ colors.ink }};
+  --body: {{ colors.body }};
+  --muted: {{ colors.muted }};
+  --line: {{ colors.line }};
+  --accent: {{ colors.accent }};
+  --tint: {{ colors.tint }};
+  --code: {{ colors.code }};
+  --header-ink: {{ colors.header_ink }};
+  --header-muted: {{ colors.header_muted }};
+  /* WenQuanYi, the usual Linux fallback, renders bold text as regular. */
+  --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC",
+          "Note CJK", "WenQuanYi Zen Hei", sans-serif;
+  --mono: "Note Mono", var(--sans);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { zoom: {{ zoom }}; }
+
+body {
+  width: {{ layout_width }}px;
+  background: var(--background);
+  color: var(--body);
+  font: 16px/1.75 var(--sans);
+  line-break: strict;
+  overflow-wrap: anywhere;
+  text-autospace: normal;
+}
+
+header { padding: 34px 36px 28px; background: var(--tint); }
+h1 { color: var(--header-ink); font-size: 27px; font-weight: 700; line-height: 1.4; text-wrap: pretty; }
+.author { margin-top: 8px; color: var(--header-muted); font-size: 15px; line-height: 1.5; }
+
+main { padding: 0 36px; }
+.intro, section { padding: 26px 0; }
+section + section, .intro + section { border-top: 1px solid var(--line); }
+
+.heading { display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px; }
+h2 { flex: 1; color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.45; text-wrap: pretty; }
+.ts { color: var(--accent); font-family: var(--mono); font-size: .875em; white-space: nowrap; }
+.heading .ts { font-size: 15px; }
+
+/* The closing summary is what most readers look for first. */
+section.summary {
+  margin: 0 -36px;
+  padding: 26px 36px 30px;
+  border-top: 0;
+  background: var(--tint);
+}
+section.summary + section { border-top: 0; }
+/* Alone on the last page it would merge with the equally tinted header. */
+section.summary:first-child { background: none; }
+
+.content > * + * { margin-top: 12px; }
+.content :is(h1, h3) { color: var(--ink); font-size: 17px; line-height: 1.5; }
+.content :is(h4, h5, h6) { color: var(--ink); font-size: 16px; line-height: 1.5; }
+.content > * + :is(h1, h3, h4, h5, h6) { margin-top: 20px; }
+
+strong { color: var(--ink); font-weight: 700; }
+s { color: var(--muted); }
+a { color: var(--accent); text-decoration: none; }
+
+ul, ol { padding-left: 24px; }
+li + li, li > * + *, li > :is(ul, ol) { margin-top: 6px; }
+li::marker { color: var(--accent); }
+.task-list-item { list-style: none; }
+.task-list-item-checkbox {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 8px 0 -22px;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+  vertical-align: -1.5px;
+}
+.task-list-item-checkbox:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--background);
+}
+
+blockquote { padding: 2px 0 2px 16px; border-left: 3px solid var(--line); color: var(--muted); }
+blockquote > * + * { margin-top: 8px; }
+
+code { padding: 2px 5px; border-radius: 4px; background: var(--code); font: .9em var(--mono); font-variant-ligatures: none; }
+pre {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--code);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+pre code { padding: 0; background: none; font-size: inherit; line-height: inherit; }
+
+table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.55; }
+th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th:last-child, td:last-child { padding-right: 0; }
+th { border-bottom: 2px solid var(--line); color: var(--ink); font-weight: 700; }
+
+hr { height: 1px; border: 0; background: var(--line); }
+.math { max-width: 100%; }
+.math-block { padding: 6px 0; font-size: 18px; text-align: center; }
+
+footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 16px 36px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+main:has(> section.summary:last-child:not(:first-child)) + footer { border-top: 0; }
+
+/* paper: a centered title page between rules instead of a tinted band */
+.theme-paper header {
+  margin: 0 36px;
+  padding: 38px 0 26px;
+  border-bottom: 3px double var(--line);
+  background: none;
+  text-align: center;
+}
+.theme-paper h1 { text-wrap: balance; }
+
+/* pink: a solid header and marked chapter titles */
+.theme-pink header { background: #d4477a; }
+.theme-pink h2 { padding-left: 12px; border-left: 4px solid #fb7299; line-height: 1.3; }
+
+/* card: one white card per chapter on a gray page */
+.theme-card header { padding: 34px 40px 22px; background: none; }
+.theme-card main { display: grid; gap: 14px; padding: 0 18px; }
+.theme-card :is(.intro, section, section.summary) {
+  margin: 0;
+  padding: 22px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+}
+.theme-card section.summary { background: var(--tint); }
+.theme-card footer { padding: 18px 40px 24px; border: 0; }
+.theme-card .task-list-item-checkbox:checked { box-shadow: inset 0 0 0 2px #fff; }
+</style>
+</head>
+<body class="theme-{{ theme }}">
+<header>
+  <h1>{{ title_html | safe }}</h1>
+  {% if author_html %}
+  <p class="author">{{ author_html | safe }}</p>
+  {% endif %}
+</header>
+<main>
+  {% if intro_html %}
+  <div class="intro content">{{ intro_html | safe }}</div>
+  {% endif %}
+  {% for section in sections %}
+  <section{% if section.is_summary %} class="summary"{% endif %}>
+    <div class="heading">
+      <h2>{{ section.title_html | safe }}</h2>
+      {% if section.timestamp %}
+      <span class="ts">{{ section.timestamp }}</span>
+      {% endif %}
+    </div>
+    <div class="content">{{ section.body_html | safe }}</div>
+  </section>
+  {% endfor %}
+</main>
+<footer>
+  <span>biliVideo · AI 视频总结</span>
+  <span>{% if page_label %}{{ page_label }} · {% endif %}{{ footer_time }}</span>
+</footer>
+</body>
+</html>

@@ -23,6 +23,7 @@ from .core.logging import get_logger
 from .core.runtime_state import RuntimeState
 from .downloader.ytdlp_downloader import YtDlpDownloader
 from .llm.provider import DisabledLLMProvider, LLMProvider, build_provider
+from .render.astrbot_renderer import HtmlRender
 from .render.chain import RenderChain
 from .search import SearchService
 from .subscription.manager import SubscriptionManager
@@ -46,6 +47,7 @@ class BiliVideoServices:
         config: PluginConfig,
         data_dir: str,
         astrbot_context: object | None = None,
+        html_render: HtmlRender | None = None,
     ) -> None:
         self.logger = get_logger("BiliVideo", debug_enabled=config.debug_mode)
         self.config = config
@@ -98,6 +100,9 @@ class BiliVideoServices:
         self.renderer = RenderChain(
             output_dir=str(Path(data_dir) / "images"),
             image_width=config.image_width,
+            backend=config.render_backend,
+            theme=config.render_theme,
+            html_render=html_render,
         )
         self.logger.info(
             f"render backends available: {', '.join(self.renderer.available_backends) or '(none)'}"

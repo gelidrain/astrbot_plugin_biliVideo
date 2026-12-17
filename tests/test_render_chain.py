@@ -131,3 +131,50 @@ def test_chain_reports_python_fallback_ready(tmp_path) -> None:
         "wkhtmltopdf": "missing wkhtmltoimage on PATH",
         "python": f"ready {reason}",
     }
+
+
+def _playwright_chain(tmp_path, error: Exception) -> RenderChain:
+    with (
+        patch("bilivideo.render.chain.check_playwright_ready", return_value=(True, "installed")),
+        patch("bilivideo.render.chain._wkhtmltoimage_path", return_value=None),
+        patch("bilivideo.render.chain.check_pillow_ready", return_value=(True, "ready")),
+    ):
+        chain = RenderChain(output_dir=str(tmp_path), backend="playwright")
+
+    class _FailingPlaywright:
+        def render(self, *args, **kwargs):
+            raise error
+
+    class _Fallback:
+        def render(self, *args, **kwargs):
+            return [tmp_path / "fallback.png"]
+
+    chain._preferred = _FailingPlaywright()
+    chain._renderer = _Fallback()
+    return chain
+
+
+def test_playwright_launch_failure_falls_back(tmp_path) -> None:
+    chain = _playwright_chain(tmp_path, RenderError("browser missing"))
+
+    assert chain.available_backends == ["playwright", "python"]
+    assert chain.render("# test", base_filename="note") == [tmp_path / "fallback.png"]
+    assert "browser missing" in chain.backend_diagnostics["playwright"]
+
+
+def test_playwright_partial_result_is_replaced_by_complete_fallback(tmp_path) -> None:
+    chain = _playwright_chain(tmp_path, PartialRenderError("page 2 failed", failed_pages=[2]))
+
+    assert chain.render("# test", base_filename="note") == [tmp_path / "fallback.png"]
+
+
+def test_playwright_missing_package_uses_auto_backend(tmp_path) -> None:
+    with (
+        patch("bilivideo.render.chain.check_playwright_ready", return_value=(False, "missing")),
+        patch("bilivideo.render.chain._wkhtmltoimage_path", return_value=None),
+        patch("bilivideo.render.chain.check_pillow_ready", return_value=(True, "ready")),
+    ):
+        chain = RenderChain(output_dir=str(tmp_path), backend="playwright")
+
+    assert chain.available_backends == ["python"]
+    assert chain.backend_diagnostics["playwright"] == "unavailable: missing"

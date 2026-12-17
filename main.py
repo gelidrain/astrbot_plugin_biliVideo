@@ -41,6 +41,7 @@ class BiliVideoPlugin(Star):
             config=plugin_config,
             data_dir=data_dir,
             astrbot_context=context,
+            html_render=self.html_render,
         )
 
         # Seed push targets from config (idempotent). Held as attribute so

@@ -86,6 +86,8 @@ QUALITY_TO_KBPS: Final[dict[str, str]] = {
 
 NOTE_STYLES: Final[tuple[str, ...]] = ("concise", "detailed", "professional")
 LLM_PROVIDERS: Final[tuple[str, ...]] = ("astrbot", "openai_compatible")
+RENDER_BACKENDS: Final[tuple[str, ...]] = ("auto", "playwright", "astrbot")
+RENDER_THEMES: Final[tuple[str, ...]] = ("light", "dark", "paper", "pink", "card")
 ACCESS_MODES: Final[tuple[str, ...]] = ("blacklist", "whitelist")
 
 WBI_CACHE_TTL_SECONDS: Final[int] = 86_400  # 24h
