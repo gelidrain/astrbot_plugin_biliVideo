@@ -64,6 +64,7 @@ def build_provider(
             api_key=config.llm_api_key,
             model=config.llm_model,
             temperature=config.llm_temperature,
+            timeout=config.llm_timeout,
         )
 
     from .astrbot_provider import AstrbotProvider

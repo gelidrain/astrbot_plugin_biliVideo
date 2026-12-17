@@ -11,13 +11,14 @@ from ..core.logging import get_logger
 
 logger = get_logger("BiliVideo/LLM/OpenAI")
 
-_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=120)
-
 
 class OpenAICompatibleProvider:
     """POSTs to `<base>/chat/completions` with a Bearer token."""
 
-    def __init__(self, *, api_base: str, api_key: str, model: str, temperature: float) -> None:
+    def __init__(
+        self, *, api_base: str, api_key: str, model: str, temperature: float, timeout: int
+    ) -> None:
+        self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._url = f"{api_base.rstrip('/')}/chat/completions"
         self._api_key = api_key
         self._model = model
@@ -34,7 +35,7 @@ class OpenAICompatibleProvider:
             "messages": [{"role": "user", "content": prompt}],
         }
         try:
-            async with aiohttp.ClientSession(timeout=_REQUEST_TIMEOUT) as session:
+            async with aiohttp.ClientSession(timeout=self._timeout) as session:
                 async with session.post(self._url, json=payload, headers=headers) as resp:
                     body = await resp.text()
                     if resp.status == 429:
@@ -47,7 +48,10 @@ class OpenAICompatibleProvider:
                     if resp.status != 200:
                         raise LLMError(f"OpenAI HTTP {resp.status}: {body[:200]}")
                     data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        except asyncio.TimeoutError:
+            # Let the orchestrator report HTTP and outer timeouts consistently.
+            raise
+        except aiohttp.ClientError as exc:
             raise LLMError(f"OpenAI request failed: {exc}") from exc
 
         try:

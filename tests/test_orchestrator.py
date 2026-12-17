@@ -271,7 +271,7 @@ async def test_structured_and_fallback_requests_have_independent_timeouts(monkey
         fallback="# Markdown 回退成功",
     )
     orch = SummaryOrchestrator(
-        config=PluginConfig.from_mapping({"enable_link": True}),
+        config=PluginConfig.from_mapping({"enable_link": True, "llm_timeout": 241}),
         llm=llm,
         pipeline=_StubPipeline(_make_pipeline_output()),
         http_client=_StubHTTP(),  # type: ignore[arg-type]
@@ -284,10 +284,7 @@ async def test_structured_and_fallback_requests_have_independent_timeouts(monkey
     )
 
     assert markdown == "# Markdown 回退成功"
-    assert timeouts == [
-        orch_mod.LLM_CHAT_TIMEOUT_SECONDS,
-        orch_mod.LLM_CHAT_TIMEOUT_SECONDS,
-    ]
+    assert timeouts == [241, 241]
 
 
 @pytest.mark.asyncio
@@ -387,16 +384,14 @@ async def test_llm_timeout_surfaces_specific_error(monkeypatch) -> None:
     import asyncio as _asyncio
 
     from bilivideo.core.exceptions import BiliVideoError
-    from bilivideo.summarize import orchestrator as orch_mod
 
-    config = PluginConfig.from_mapping({})
+    config = PluginConfig.from_mapping({"llm_timeout": 1})
     info = VideoInfo(bvid="BV1abc", title="t", owner_name="UP")
     _patch_get_video_info(monkeypatch, info)
-    monkeypatch.setattr(orch_mod, "LLM_CHAT_TIMEOUT_SECONDS", 0.05)
 
     class _SlowLLM:
         async def chat(self, prompt: str, *, session_id: str | None = None) -> str:
-            await _asyncio.sleep(1)
+            await _asyncio.sleep(5)
             return "too late"
 
     output = _make_pipeline_output(with_audio=True)

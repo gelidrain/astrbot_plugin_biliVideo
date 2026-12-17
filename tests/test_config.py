@@ -8,10 +8,17 @@ from bilivideo.core.config import PluginConfig
 def test_defaults() -> None:
     cfg = PluginConfig.from_mapping({})
     assert cfg.note_style == "professional"
+    assert cfg.llm_timeout == 180
     assert cfg.max_cards_per_image == 6
     assert cfg.image_width == 900
     assert cfg.access_mode == "blacklist"
     assert "总结" in cfg.trigger_keywords
+
+
+def test_llm_timeout_bounds() -> None:
+    assert PluginConfig.from_mapping({"llm_timeout": 0}).llm_timeout == 1
+    assert PluginConfig.from_mapping({"llm_timeout": 1801}).llm_timeout == 1800
+
 
 def test_image_width_clamps_but_keeps_explicit_custom_width() -> None:
     assert PluginConfig.from_mapping({"image_width": 1}).image_width == 800

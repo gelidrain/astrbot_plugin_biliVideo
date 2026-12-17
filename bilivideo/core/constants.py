@@ -31,7 +31,6 @@ HTTP_BACKOFF_BASE: Final[float] = 0.6  # seconds; exponential backoff base
 SUBTITLE_FETCH_TIMEOUT_SECONDS: Final[int] = 90
 AUDIO_DOWNLOAD_TIMEOUT_SECONDS: Final[int] = 150
 ASR_TIMEOUT_SECONDS: Final[int] = 180
-LLM_CHAT_TIMEOUT_SECONDS: Final[int] = 180
 # yt-dlp per-socket timeout so a stalled connection can't hang a download.
 YTDLP_SOCKET_TIMEOUT_SECONDS: Final[int] = 30
 

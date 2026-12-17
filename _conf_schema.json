@@ -15,7 +15,7 @@
         "min": 60,
         "max": 1800,
         "description": "单次总结超时(秒)",
-        "hint": "下载 + 转写 + LLM 任意阶段超过此时长视为失败"
+        "hint": "下载、转写和 LLM 调用等步骤的总耗时上限"
       },
       "user_cooldown_seconds": {
         "type": "int",
@@ -37,6 +37,14 @@
         "options": ["astrbot", "openai_compatible"],
         "description": "提供者",
         "hint": "astrbot=AstrBot 内置 / openai_compatible=自定义 OpenAI 兼容 API"
+      },
+      "llm_timeout": {
+        "type": "int",
+        "default": 180,
+        "min": 1,
+        "max": 1800,
+        "description": "单次 LLM 调用超时(秒)",
+        "hint": "两种模式均生效。OpenAI 兼容模式的 HTTP 请求使用相同超时。整个总结流程仍受单次总结超时限制。"
       },
       "llm_provider_id": {
         "type": "string",

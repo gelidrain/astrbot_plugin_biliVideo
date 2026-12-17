@@ -116,6 +116,7 @@ class PluginConfig:
 
     # llm ----------------------------------------------------------------
     llm_provider: str = "astrbot"
+    llm_timeout: int = 180
     llm_provider_id: str = ""
     llm_api_base: str = ""
     llm_api_key: str = ""
@@ -200,6 +201,7 @@ class PluginConfig:
                 flat.get("user_cooldown_seconds"), d("user_cooldown_seconds"), lo=0, hi=600
             ),
             llm_provider=_coerce_str(flat.get("llm_provider"), d("llm_provider"), options=LLM_PROVIDERS),
+            llm_timeout=_coerce_int(flat.get("llm_timeout"), d("llm_timeout"), lo=1, hi=1800),
             llm_provider_id=_coerce_str(flat.get("llm_provider_id"), d("llm_provider_id")),
             llm_api_base=_coerce_url_base(flat.get("llm_api_base")),
             llm_api_key=_coerce_str(flat.get("llm_api_key"), d("llm_api_key")),

@@ -20,7 +20,7 @@ from ..api.client import BilibiliHTTPClient
 from ..api.endpoints import get_video_info
 from ..cache.lru_ttl import LRUTTLCache
 from ..core.config import PluginConfig
-from ..core.constants import LLM_CHAT_TIMEOUT_SECONDS, SUMMARY_CACHE_MAX, SUMMARY_CACHE_TTL_SECONDS
+from ..core.constants import SUMMARY_CACHE_MAX, SUMMARY_CACHE_TTL_SECONDS
 from ..core.exceptions import BiliVideoError
 from ..core.logging import get_logger
 from ..core.types import VideoInfo
@@ -150,7 +150,7 @@ class SummaryOrchestrator:
             )
         except asyncio.TimeoutError as exc:
             raise BiliVideoError(
-                f"LLM chat timed out after {LLM_CHAT_TIMEOUT_SECONDS}s",
+                f"LLM chat timed out after {self._config.llm_timeout}s",
                 user_message="❌ AI 总结超时:当前对话模型无响应,请在 AstrBot 检查或更换对话模型",
             ) from exc
         finally:
@@ -188,7 +188,7 @@ class SummaryOrchestrator:
                     style=self._config.note_style,
                     session_id="BiliVideo_plugin",
                 ),
-                timeout=LLM_CHAT_TIMEOUT_SECONDS,
+                timeout=self._config.llm_timeout,
             )
             if attempt.arguments is not None:
                 try:
@@ -209,7 +209,7 @@ class SummaryOrchestrator:
 
         return await asyncio.wait_for(
             self._llm.chat(legacy_prompt, session_id="BiliVideo_plugin"),
-            timeout=LLM_CHAT_TIMEOUT_SECONDS,
+            timeout=self._config.llm_timeout,
         )
 
     def _summary_cache_key(self, bvid: str) -> str:
