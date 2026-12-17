@@ -26,6 +26,7 @@ from ..parsing.message_router import (
     url_from_card,
     url_from_raw_payload,
 )
+from ..parsing.qq_card import QQCard, inspect_qq_card
 from ..parsing.triggers import TriggerSet
 from ..parsing.url_extractor import (
     extract_long_url,
@@ -68,12 +69,24 @@ async def handle_auto_detect(
     if not is_allowed(getattr(event, "unified_msg_origin", ""), config=services.config):
         return
 
-    # Skip pure @mention messages with no Bilibili hint
-    if ctx.has_at and not ctx.json_card_text and not TriggerSet.has_bilibili_hint(ctx.plain_text):
+    # An @mention can be the only visible component of a QQ Official card.
+    card = inspect_qq_card(ctx.raw_payload)
+    hint = TriggerSet.has_bilibili_hint(ctx.plain_text)
+    if card and services.config.debug_mode and (
+        hint or card.target or ctx.json_card_text or "小程序" in ctx.plain_text
+        or card.fields.intersection({"ark", "card", "miniapp", "miniprogram", "msgelements", "aid"})
+    ):
+        fields = ",".join(sorted(card.fields))
+        services.logger.debug(
+            f"QQ card fields=[{fields}] target_source={card.source} truncated={card.truncated}"
+        )
+    if ctx.has_at and not ctx.json_card_text and not hint and not (card and card.target):
         return
 
-    key = await _resolve_video_key(services, ctx, allow_full_text=not ctx.is_reply)
+    key = await _resolve_video_key(services, ctx, allow_full_text=not ctx.is_reply, card=card)
     if not key:
+        if card and (hint or card.target or ctx.json_card_text):
+            services.logger.debug("QQ card: no video key resolved")
         return
 
     bvid = key.partition("?")[0]
@@ -119,18 +132,22 @@ async def _resolve_video_key(
     ctx,
     *,
     allow_full_text: bool,
+    card: QQCard | None = None,
 ) -> str | None:
     """Run the resolution waterfall: card → JSON in raw → text → short URL."""
 
     # 1. JSON card from raw payload
-    bili_url = url_from_raw_payload(ctx.raw_payload)
+    bili_url = card.target if card else url_from_raw_payload(ctx.raw_payload)
+    if card and card.source == "raw_data.content" and bili_url and bili_url in ctx.plain_text:
+        # Preserve ordinary text ordering and avoid retrying a failed short link.
+        bili_url = None
 
     # 2. JSON card stringified into a component
     if not bili_url and ctx.json_card_text:
         bili_url = url_from_card(ctx.json_card_text)
 
     # 3. message_str itself may be a JSON object (rare)
-    if not bili_url and ctx.raw_message.strip().startswith("{"):
+    if not card and not bili_url and ctx.raw_message.strip().startswith("{"):
         bili_url = url_from_card(ctx.raw_message)
 
     if bili_url:
@@ -150,7 +167,7 @@ async def _resolve_video_key(
         return key
 
     short_url = extract_short_url(ctx.plain_text)
-    if not short_url and allow_full_text:
+    if not card and not short_url and allow_full_text:
         long_url = extract_long_url(ctx.raw_message)
         if long_url:
             key = extract_video_key(long_url)

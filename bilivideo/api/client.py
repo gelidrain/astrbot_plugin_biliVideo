@@ -163,7 +163,7 @@ class BilibiliHTTPClient:
             ) as resp:
                 return str(resp.url)
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            logger.warning(f"follow_redirect({url}) failed: {exc}")
+            logger.warning(f"follow_redirect failed: {type(exc).__name__}")
             return None
 
     # ------------------------------------------------------------------

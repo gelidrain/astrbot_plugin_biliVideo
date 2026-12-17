@@ -118,3 +118,47 @@ async def test_only_accept_bare_bvid_in_message_text(plain, raw, expected):
         SimpleNamespace(message_str=plain, message_obj=SimpleNamespace(raw_message=raw))
     )
     assert await auto_detect._resolve_video_key(None, ctx, allow_full_text=True) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["json", "elements", "path", "missing"])
+async def test_qq_official_card_debug_and_resolution(monkeypatch, target):
+    bvid = "BV1L6mRznENX"
+    raw = SimpleNamespace(
+        raw_data={"id": "prefixBVabcdefghij", "author": {"openid": "private-user"},
+                  "secret-key": "private-value", "content": "[卡片消息] 小程序\nsource: 哔哩哔哩",
+                  "title": "private-title", "preview": "https://qq.ugcimg.cn/private-preview"},
+        msg_elements=[],
+    )
+    if target == "json":
+        raw.raw_data["ark"] = {"kv": [{"value": '{"meta":{"detail_1":'
+                                              '{"qqdocurl":"https://b23.tv/EnMoVzi?token=private"}}}'}]}
+    elif target == "elements":
+        raw.msg_elements.append({"data": {"bvid": bvid}})
+    elif target == "path":
+        raw.raw_data["mini_program"] = {"page_path": f"pages/video%3Fbvid%3D{bvid}"}
+    components = [SimpleNamespace(type="at")]
+    if target == "missing":
+        components.append(SimpleNamespace(type="plain", text=raw.raw_data["content"]))
+    event = SimpleNamespace(message_obj=SimpleNamespace(message=components, raw_message=raw))
+    http = SimpleNamespace(follow_redirect=AsyncMock(return_value=f"https://www.bilibili.com/video/{bvid}"))
+    services = SimpleNamespace(
+        config=PluginConfig.from_mapping({"general": {"debug_mode": True},
+                                          "detect": {"detect_show_video_info": True}}),
+        enable_miniapp_detect=True, logger=Mock(), http_client=http,
+    )
+    fetch = AsyncMock(side_effect=BiliVideoError("request failed"))
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+    assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == []
+    logs = str(services.logger.debug.call_args_list)
+    assert "QQ card fields=" in logs
+    for sensitive in ("private", "secret-key", "BVabcdefghij", "EnMoVzi", "哔哩哔哩", "https://"):
+        assert sensitive not in logs
+    if target == "missing":
+        fetch.assert_not_awaited()
+        assert "target_source=none" in logs
+        assert "no video key resolved" in logs
+    else:
+        fetch.assert_awaited_once_with(http, bvid)
+        assert "target_source=none" not in logs
+    assert http.follow_redirect.await_count == int(target == "json")
