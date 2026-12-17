@@ -136,6 +136,7 @@ class PluginConfig:
     enable_summary: bool = True
     max_note_length: int = 3000
     prefer_subtitle: bool = True
+    subtitle_only: bool = False
     download_quality: str = "fast"
     enable_multi_platform: bool = False
     subtitle_langs: tuple[str, ...] = ("zh-Hans", "zh", "zh-CN", "ai-zh", "en", "en-US")
@@ -230,6 +231,7 @@ class PluginConfig:
             enable_multi_platform=_coerce_bool(
                 flat.get("enable_multi_platform"), d("enable_multi_platform")
             ),
+            subtitle_only=_coerce_bool(flat.get("subtitle_only"), d("subtitle_only")),
             subtitle_langs=_split_csv(flat.get("subtitle_langs")) or d("subtitle_langs"),
             output_image=_coerce_bool(flat.get("output_image"), d("output_image")),
             render_backend=_coerce_str(

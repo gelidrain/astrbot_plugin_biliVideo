@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .api.client import BilibiliHTTPClient
 from .api.endpoints import get_video_info
-from .core.exceptions import BiliVideoError
+from .core.exceptions import BiliVideoError, NoUsableSubtitles
 from .core.logging import get_logger
 from .core.types import TranscriptResult, VideoInfo
 from .messaging.chunker import format_count
@@ -33,6 +33,7 @@ class VideoTranscriptResult:
     info: VideoInfo | None = None
     transcript: str = ""
     success: bool = False
+    skipped: bool = False
     error: str = ""
 
 
@@ -44,6 +45,7 @@ class BatchResult:
     total_count: int = 0
     success_count: int = 0
     failed_count: int = 0
+    skipped_count: int = 0
     started_at: float = 0.0
     finished_at: float = 0.0
 
@@ -55,10 +57,11 @@ class BatchResult:
             f"total: {self.total_count}",
             f"success: {self.success_count}",
             f"failed: {self.failed_count}",
+            f"skipped: {self.skipped_count}",
             f"elapsed: {elapsed:.1f}s",
         ]
         for v in self.videos:
-            if not v.success:
+            if not v.success and not v.skipped:
                 lines.append(f"  - {v.bvid}: {v.error}")
         return "\n".join(lines)
 
@@ -123,11 +126,14 @@ class SearchService:
 
             async with lock:
                 completed += 1
+                result.videos.append(video_result)
+                if video_result.skipped:
+                    result.skipped_count += 1
+                    return
                 if video_result.success:
                     result.success_count += 1
                 else:
                     result.failed_count += 1
-                result.videos.append(video_result)
                 if progress_callback is not None:
                     try:
                         await progress_callback(
@@ -180,6 +186,9 @@ class SearchService:
                 quality=quality,
                 subtitle_langs=subtitle_langs,
             )
+        except NoUsableSubtitles:
+            result.skipped = True
+            return result
         except BiliVideoError as exc:
             result.error = exc.user_message
             return result

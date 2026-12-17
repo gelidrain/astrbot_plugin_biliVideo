@@ -76,7 +76,9 @@ class BiliVideoServices:
             youtube_cookies_file=self.youtube_cookies_file,
         )
         self.transcriber = BCutTranscriber()
-        self.pipeline = TranscriptPipeline(self.downloader, self.transcriber)
+        self.pipeline = TranscriptPipeline(
+            self.downloader, self.transcriber, subtitle_only=config.subtitle_only
+        )
 
         # LLM (runtime model override takes precedence over the config default)
         initial_provider_id = (

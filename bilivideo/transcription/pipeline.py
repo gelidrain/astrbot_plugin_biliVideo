@@ -2,7 +2,8 @@
 
 Strategy:
   1. Try platform subtitles via yt-dlp (cheap, fast).
-  2. If unavailable (or `prefer_subtitle=False`), download audio and run
+  2. In subtitle-only mode, stop if no usable subtitles were found.
+     Otherwise, if unavailable (or `prefer_subtitle=False`), download audio and run
      BCut ASR.
   3. Return the first non-empty `TranscriptResult`, plus the audio metadata
      so the caller can clean up the file.
@@ -20,7 +21,7 @@ from ..core.constants import (
     AUDIO_DOWNLOAD_TIMEOUT_SECONDS,
     SUBTITLE_FETCH_TIMEOUT_SECONDS,
 )
-from ..core.exceptions import BiliVideoError, TranscriptionError
+from ..core.exceptions import BiliVideoError, NoUsableSubtitles, TranscriptionError
 from ..core.logging import get_logger
 from ..core.types import AudioDownloadResult, TranscriptResult
 from ..downloader.ytdlp_downloader import YtDlpDownloader
@@ -38,7 +39,14 @@ class PipelineOutput:
 class TranscriptPipeline:
     """Coordinates yt-dlp + BCut to obtain a `TranscriptResult`."""
 
-    def __init__(self, downloader: YtDlpDownloader, transcriber: BCutTranscriber) -> None:
+    def __init__(
+        self,
+        downloader: YtDlpDownloader,
+        transcriber: BCutTranscriber,
+        *,
+        subtitle_only: bool = False,
+    ) -> None:
+        self._subtitle_only = subtitle_only
         self._downloader = downloader
         self._transcriber = transcriber
 
@@ -54,7 +62,7 @@ class TranscriptPipeline:
         transcript: TranscriptResult | None = None
         audio_meta: AudioDownloadResult | None = None
 
-        if prefer_subtitle:
+        if self._subtitle_only or prefer_subtitle:
             try:
                 transcript = await asyncio.wait_for(
                     loop.run_in_executor(
@@ -71,6 +79,8 @@ class TranscriptPipeline:
             if transcript and transcript.has_content:
                 logger.info(f"subtitle hit ({len(transcript.segments)} segments)")
                 return PipelineOutput(transcript=transcript, audio=None)
+            if self._subtitle_only:
+                raise NoUsableSubtitles("no usable platform subtitles")
             logger.info("no platform subtitle, fall back to ASR")
 
         download_cancel = threading.Event()

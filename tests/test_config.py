@@ -11,6 +11,8 @@ from bilivideo.render.theme import NOTE_THEMES
 
 
 def test_defaults() -> None:
+    assert PluginConfig.from_mapping({}).subtitle_only is False
+    assert PluginConfig.from_mapping({"summary": {"subtitle_only": "true"}}).subtitle_only
     cfg = PluginConfig.from_mapping({})
     assert cfg.note_style == "professional"
     assert cfg.llm_timeout == 180

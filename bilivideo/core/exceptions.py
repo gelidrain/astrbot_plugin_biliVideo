@@ -77,6 +77,10 @@ class DownloadError(BiliVideoError):
         )
 
 
+class NoUsableSubtitles(BiliVideoError):
+    """Skip this video silently when subtitle-only mode finds no usable text."""
+
+
 class TranscriptionError(BiliVideoError):
     """字幕获取或 ASR 转写失败。"""
 

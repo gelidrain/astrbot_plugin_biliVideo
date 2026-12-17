@@ -242,6 +242,9 @@ async def _process_bv_list(
         )
         return
 
+    if result.skipped_count == result.total_count:
+        return
+
     successful = [v for v in result.videos if v.success and v.transcript]
     if successful:
         try:

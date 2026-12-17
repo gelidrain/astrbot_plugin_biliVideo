@@ -12,7 +12,7 @@ from ..api.endpoints import (
     get_video_info,
     search_uploader_by_name,
 )
-from ..core.exceptions import BiliVideoError
+from ..core.exceptions import BiliVideoError, NoUsableSubtitles
 from ..parsing.url_extractor import extract_uid
 from ..services import BiliVideoServices
 from ..subscription.updates import unseen_videos
@@ -150,11 +150,12 @@ async def handle_check_updates(
         yield event.plain_result("📋 当前没有订阅任何UP主,无法检查更新")  # type: ignore[attr-defined]
         return
 
-    yield event.plain_result(  # type: ignore[attr-defined]
-        f"🔍 正在检查 {len(subs)} 个UP主的更新...\n这可能需要一些时间,请耐心等待"
-    )
+    if not services.config.subtitle_only:
+        yield event.plain_result(  # type: ignore[attr-defined]
+            f"🔍 正在检查 {len(subs)} 个UP主的更新...\n这可能需要一些时间,请耐心等待"
+        )
 
-    found = failed = 0
+    found = failed = skipped = 0
     manager = services.subscription_manager
     for up in subs:
         try:
@@ -190,14 +191,18 @@ async def handle_check_updates(
                         fresh.last_bvid = cursor
                     await manager.save_progress(origin, fresh)
                 found += 1
-                yield event.plain_result(  # type: ignore[attr-defined]
-                    f"🔔 UP主【{up.name}】有新视频!\n📺 {latest.title}\n"
-                    f"🔗 https://www.bilibili.com/video/{latest.bvid}\n⏳ 正在生成总结..."
-                )
+                if not services.config.subtitle_only:
+                    yield event.plain_result(  # type: ignore[attr-defined]
+                        f"🔔 UP主【{up.name}】有新视频!\n📺 {latest.title}\n"
+                        f"🔗 https://www.bilibili.com/video/{latest.bvid}\n⏳ 正在生成总结..."
+                    )
                 try:
                     note = await services.orchestrator.generate(
                         f"https://www.bilibili.com/video/{latest.bvid}"
                     )
+                except NoUsableSubtitles:
+                    skipped += 1
+                    continue
                 except BiliVideoError as exc:
                     services.logger.warning(
                         f"manual check summary failed for {up.name} bvid={latest.bvid}: {exc}"
@@ -218,6 +223,8 @@ async def handle_check_updates(
             failed += 1
             services.logger.warning(f"check failed for {up.name}: {exc}")
 
+    if skipped and skipped == found and not failed:
+        return
     if failed:
         yield event.plain_result(f"⚠️ 发现 {found} 个新视频，{failed} 个UP主检查失败，请稍后重试")
     elif found:

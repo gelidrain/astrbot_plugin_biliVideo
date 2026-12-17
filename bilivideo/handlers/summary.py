@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 from ..api.endpoints import get_latest_videos, search_uploader_by_name
-from ..core.exceptions import BiliVideoError
+from ..core.exceptions import BiliVideoError, NoUsableSubtitles
 from ..core.logging import get_logger
 from ..parsing.url_extractor import (
     detect_platform,
@@ -53,7 +53,8 @@ async def handle_summary(services: BiliVideoServices, event: object) -> AsyncIte
         yield event.plain_result("❌ 短链解析失败,请检查链接是否有效或直接发送 BV 号")  # type: ignore[attr-defined]
         return
 
-    yield event.plain_result("⏳ 正在生成总结,请稍候(可能需要 1-3 分钟)...")  # type: ignore[attr-defined]
+    if not services.config.subtitle_only:
+        yield event.plain_result("⏳ 正在生成总结,请稍候(可能需要 1-3 分钟)...")  # type: ignore[attr-defined]
     services.cooldown.punch(cooldown_key)
 
     dedup_key = video_url
@@ -63,6 +64,8 @@ async def handle_summary(services: BiliVideoServices, event: object) -> AsyncIte
         note = await services.inflight.run(
             dedup_key, lambda: services.orchestrator.generate(video_url)
         )
+    except NoUsableSubtitles:
+        return
     except BiliVideoError as exc:
         yield event.plain_result(exc.user_message)  # type: ignore[attr-defined]
         return
@@ -83,7 +86,8 @@ async def handle_latest_video(services: BiliVideoServices, event: object) -> Asy
 
     mid = extract_uid(args)
     if not mid:
-        yield event.plain_result(f"🔍 正在搜索UP主: {args}...")  # type: ignore[attr-defined]
+        if not services.config.subtitle_only:
+            yield event.plain_result(f"🔍 正在搜索UP主: {args}...")  # type: ignore[attr-defined]
         uploader = await search_uploader_by_name(services.http_client, args)
         if uploader is None:
             yield event.plain_result(  # type: ignore[attr-defined]
@@ -91,9 +95,11 @@ async def handle_latest_video(services: BiliVideoServices, event: object) -> Asy
             )
             return
         mid = uploader.mid
-        yield event.plain_result(f"✅ 找到UP主【{uploader.name}】(UID:{mid})")  # type: ignore[attr-defined]
+        if not services.config.subtitle_only:
+            yield event.plain_result(f"✅ 找到UP主【{uploader.name}】(UID:{mid})")  # type: ignore[attr-defined]
 
-    yield event.plain_result(f"⏳ 正在获取UP主 (UID:{mid}) 的最新视频...")  # type: ignore[attr-defined]
+    if not services.config.subtitle_only:
+        yield event.plain_result(f"⏳ 正在获取UP主 (UID:{mid}) 的最新视频...")  # type: ignore[attr-defined]
 
     videos = await get_latest_videos(services.http_client, mid, count=1)
     if not videos:
@@ -101,9 +107,10 @@ async def handle_latest_video(services: BiliVideoServices, event: object) -> Asy
         return
 
     video = videos[0]
-    yield event.plain_result(  # type: ignore[attr-defined]
-        f"📺 找到最新视频: {video.title}\n⏳ 正在生成总结..."
-    )
+    if not services.config.subtitle_only:
+        yield event.plain_result(  # type: ignore[attr-defined]
+            f"📺 找到最新视频: {video.title}\n⏳ 正在生成总结..."
+        )
 
     try:
         note = await services.inflight.run(
@@ -112,6 +119,8 @@ async def handle_latest_video(services: BiliVideoServices, event: object) -> Asy
                 f"https://www.bilibili.com/video/{video.bvid}"
             ),
         )
+    except NoUsableSubtitles:
+        return
     except BiliVideoError as exc:
         yield event.plain_result(exc.user_message)  # type: ignore[attr-defined]
         return

@@ -248,6 +248,7 @@ AI 自动组合调用两个工具:`bilibili_search_list` 与 `bilibili_search_do
 | `enable_link` | `true` | 在总结中嵌入时间戳标记 |
 | `enable_summary` | `true` | 末尾添加 AI 总结段落 |
 | `download_quality` | `fast` | `fast`(32k) / `medium`(64k) / `slow`(128k) |
+| `subtitle_only` | `false` | 仅使用平台字幕（含自动字幕）。未获取到可用字幕时静默跳过视频，不下载音频、不转写。优先于 `prefer_subtitle`，也适用于批量提取。 |
 | `prefer_subtitle` | `true` | 优先平台字幕,无字幕才下载音频 |
 | `enable_multi_platform` | `false` | 🧪 实验:`/总结` 支持 YouTube/抖音(yt-dlp,字幕优先;非中文 ASR 质量不保证)。YouTube 登录用 `/YT登录` 在聊天里贴 cookies(机器人自动保存,无需建文件;有封号风险,请用小号) |
 | `llm_timeout` | `180` | 每次 LLM 调用的超时秒数（1–1800）。OpenAI 兼容模式的 HTTP 请求共用此值。结构化调用和 Markdown 回退分别计时。 |

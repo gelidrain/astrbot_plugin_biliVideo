@@ -115,6 +115,12 @@
         "description": "优先使用平台字幕",
         "hint": "有字幕时跳过音频下载，可节省 30~60 秒/视频"
       },
+      "subtitle_only": {
+        "type": "bool",
+        "default": false,
+        "description": "仅总结有字幕的视频",
+        "hint": "开启后仅使用平台字幕（含自动字幕），未获取到可用字幕时静默跳过视频，不下载音频或转写。此设置优先于「优先使用平台字幕」，也适用于批量提取。"
+      },
       "subtitle_langs": {
         "type": "string",
         "default": "zh-Hans,zh,zh-CN,ai-zh,en,en-US",

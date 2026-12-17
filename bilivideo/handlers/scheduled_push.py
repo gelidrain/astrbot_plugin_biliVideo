@@ -6,7 +6,7 @@ import contextlib
 import time
 from typing import Any
 
-from ..core.exceptions import BiliVideoError
+from ..core.exceptions import BiliVideoError, NoUsableSubtitles
 from ..core.types import LatestVideo, VideoInfo
 from ..messaging.forward import build_video_forward_nodes
 from ..services import BiliVideoServices
@@ -73,7 +73,12 @@ async def _push_if_new(
             await _save_delivery(services, origin, sub, bvid)
         if not active:
             continue
-        components = await _build_chain(services, sub, video)
+        try:
+            components = await _build_chain(services, sub, video)
+        except NoUsableSubtitles:
+            waiting.clear()
+            await _save_delivery(services, origin, sub, bvid)
+            continue
         if not components:
             continue
         sent = False
@@ -142,6 +147,8 @@ async def _build_chain(
         note = await services.orchestrator.generate(video_url)
         info = note.video_info
         rendered = await render_note_components(services, note.markdown)
+    except NoUsableSubtitles:
+        raise
     except BiliVideoError as exc:
         services.logger.warning(f"summary generation failed: {exc}")
         return [Plain(f"{push_header}📺 {latest.title}\n🔗 {video_url}\n{exc.user_message}")]

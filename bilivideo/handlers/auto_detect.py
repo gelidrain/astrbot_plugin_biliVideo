@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator
 
 from ..access.control import is_allowed
 from ..api.endpoints import get_video_info
-from ..core.exceptions import BiliVideoError
+from ..core.exceptions import BiliVideoError, NoUsableSubtitles
 from ..messaging.builders import format_video_summary_lines
 from ..parsing.message_router import (
     looks_like_quoted_message,
@@ -98,27 +98,32 @@ async def handle_auto_detect(
         services.logger.warning(f"video info fetch failed: {exc}")
         return
 
+    defer_info = services.config.detect_auto_summary and services.config.subtitle_only
+    chain: list[object] = []
     if services.config.detect_show_video_info:
-        chain: list[object] = []
         if services.config.detect_show_cover and info.normalized_pic and Image is not None:
             chain.append(Image.fromURL(info.normalized_pic))
         if Plain is not None:
             text = "\n".join(format_video_summary_lines(info, config=services.config))
             chain.append(Plain(text))
 
-        if chain:
+        if chain and not defer_info:
             yield event.chain_result(chain)  # type: ignore[attr-defined]
 
     if services.config.detect_auto_summary:
-        if services.config.detect_show_summary_tip:
+        if services.config.detect_show_summary_tip and not defer_info:
             yield event.plain_result("⏳ 正在生成视频总结...")  # type: ignore[attr-defined]
         try:
             note = await services.inflight.run(
                 key, lambda: services.orchestrator.generate(info.url)
             )
+        except NoUsableSubtitles:
+            return
         except BiliVideoError as exc:
             yield event.plain_result(exc.user_message)  # type: ignore[attr-defined]
             return
+        if chain and defer_info:
+            yield event.chain_result(chain)  # type: ignore[attr-defined]
         components = await render_note_components(services, note.markdown)
         async for resp in yield_note_response(services, event, components, video_info=info):
             yield resp

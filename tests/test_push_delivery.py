@@ -7,7 +7,7 @@ import pytest
 
 from bilivideo.access.keyed_lock import KeyedLocks
 from bilivideo.core.config import PluginConfig
-from bilivideo.core.exceptions import NetworkError
+from bilivideo.core.exceptions import NetworkError, NoUsableSubtitles
 from bilivideo.core.types import LatestVideo
 from bilivideo.handlers import scheduled_push, subscription
 from bilivideo.subscription import updates
@@ -122,3 +122,20 @@ async def test_first_scan_legacy_subscription_does_not_replay(tmp_path, monkeypa
     assert await push(services) == 0
     services.astrbot_context.send_message.assert_not_awaited()
     assert (await services.subscription_manager.get_subscription("o", "mid")).last_bvid == B.bvid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [True, False])
+async def test_no_subtitles_skipped_without_message_or_retry(tmp_path, monkeypatch, manual):
+    services = await setup_push(tmp_path, monkeypatch, [A, OLD])
+    services.config = PluginConfig.from_mapping({"subtitle_only": True, "auto_push_summary": True})
+    generate = AsyncMock(side_effect=NoUsableSubtitles("empty"))
+    services.orchestrator = SimpleNamespace(generate=generate)
+    if manual:
+        event = SimpleNamespace(unified_msg_origin="o", plain_result=str)
+        assert [msg async for msg in subscription.handle_check_updates(services, event)] == []
+    else:
+        assert await push(services) == 0
+    assert await push(services) == 0
+    generate.assert_awaited_once()
+    services.astrbot_context.send_message.assert_not_awaited()
