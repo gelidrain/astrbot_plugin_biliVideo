@@ -219,7 +219,9 @@ AI 自动组合调用两个工具:`bilibili_search_list` 与 `bilibili_search_do
 | `check_interval_minutes` | `600` | 定时检查间隔 |
 | `max_subscriptions` | `20` | 每个会话最大订阅数 |
 | `enable_miniapp_detect` | `false` | 自动识别群内 B 站链接 |
+| `detect_show_video_info` | `true` | 推送视频信息。关闭后不发送包含标题、封面等内容的视频信息消息，仍可自动总结 |
 | `detect_auto_summary` | `false` | 识别后自动生成总结 |
+| `detect_show_summary_tip` | `true` | 发送自动总结提示。关闭后不发送“正在生成视频总结”提示，仍会发送总结结果和错误提示 |
 | `enable_forward_message` | `false` | 总结合并转发(聊天记录形式) |
 | `enable_auto_split` | `true` | 长视频自动分图 |
 | `max_cards_per_image` | `6` | 每张图最大章节卡片数 |

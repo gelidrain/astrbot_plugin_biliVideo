@@ -49,6 +49,9 @@ async def handle_auto_detect(
     if not services.enable_miniapp_detect:
         return
 
+    if not (services.config.detect_show_video_info or services.config.detect_auto_summary):
+        return
+
     ctx = parse_event(event)
 
     # Hard intercept: any message with reply markers is *not* a paste.
@@ -79,18 +82,20 @@ async def handle_auto_detect(
         services.logger.warning(f"video info fetch failed: {exc}")
         return
 
-    chain: list[object] = []
-    if services.config.detect_show_cover and info.normalized_pic and Image is not None:
-        chain.append(Image.fromURL(info.normalized_pic))
-    if Plain is not None:
-        text = "\n".join(format_video_summary_lines(info, config=services.config))
-        chain.append(Plain(text))
+    if services.config.detect_show_video_info:
+        chain: list[object] = []
+        if services.config.detect_show_cover and info.normalized_pic and Image is not None:
+            chain.append(Image.fromURL(info.normalized_pic))
+        if Plain is not None:
+            text = "\n".join(format_video_summary_lines(info, config=services.config))
+            chain.append(Plain(text))
 
-    if chain:
-        yield event.chain_result(chain)  # type: ignore[attr-defined]
+        if chain:
+            yield event.chain_result(chain)  # type: ignore[attr-defined]
 
     if services.config.detect_auto_summary:
-        yield event.plain_result("⏳ 正在生成视频总结...")  # type: ignore[attr-defined]
+        if services.config.detect_show_summary_tip:
+            yield event.plain_result("⏳ 正在生成视频总结...")  # type: ignore[attr-defined]
         try:
             note = await services.inflight.run(
                 bvid, lambda: services.orchestrator.generate(info.url)

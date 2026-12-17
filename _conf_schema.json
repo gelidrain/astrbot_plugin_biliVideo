@@ -194,6 +194,12 @@
         "description": "启用自动识别",
         "hint": "可用 /识别开关 命令实时切换。识别群内分享的 B 站小程序/链接/短链"
       },
+      "detect_show_video_info": {
+        "type": "bool",
+        "default": true,
+        "description": "推送视频信息",
+        "hint": "关闭后不发送包含标题、封面等内容的视频信息消息，仍可自动总结"
+      },
       "detect_show_cover": {
         "type": "bool",
         "default": true,
@@ -229,6 +235,12 @@
         "default": false,
         "description": "自动总结",
         "hint": "开启会消耗 LLM 额度"
+      },
+      "detect_show_summary_tip": {
+        "type": "bool",
+        "default": true,
+        "description": "发送自动总结提示",
+        "hint": "关闭后不发送“正在生成视频总结”提示，仍会发送总结结果和错误提示"
       },
       "trigger_keywords": {
         "type": "string",

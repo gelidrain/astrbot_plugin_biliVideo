@@ -1,0 +1,52 @@
+"""Independent video and progress messages during automatic summaries."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from bilivideo.core.config import PluginConfig
+from bilivideo.core.exceptions import BiliVideoError
+from bilivideo.core.types import VideoInfo
+from bilivideo.handlers import auto_detect
+
+TIP = "⏳ 正在生成视频总结..."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("settings", "fail", "expected"),
+    [
+        ({}, False, ["info", TIP, "总结"]),
+        ({"detect_show_video_info": False}, False, [TIP, "总结"]),
+        ({"detect_show_summary_tip": False}, False, ["info", "总结"]),
+        ({"detect_show_video_info": False, "detect_show_summary_tip": False}, False, ["总结"]),
+        ({"detect_show_video_info": False, "detect_show_summary_tip": False}, True, ["总结失败"]),
+        ({"detect_show_video_info": False, "detect_auto_summary": False}, False, []),
+    ],
+)
+async def test_auto_detect_messages(monkeypatch, settings, fail, expected):
+    config = PluginConfig.from_mapping({"detect": {"detect_auto_summary": True, **settings}})
+    info = VideoInfo(bvid="BV1xx411c7mD", title="标题", pic="//example.org/cover.jpg")
+    fetch = AsyncMock(return_value=info)
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+    monkeypatch.setattr(auto_detect, "Plain", str)
+    monkeypatch.setattr(auto_detect, "Image", SimpleNamespace(fromURL=str))
+    monkeypatch.setattr(auto_detect, "render_note_components", AsyncMock(return_value="总结"))
+    run = AsyncMock(return_value=SimpleNamespace(markdown="总结"))
+    if fail:
+        run.side_effect = BiliVideoError("internal", user_message="总结失败")
+    services = SimpleNamespace(
+        config=config, enable_miniapp_detect=True, http_client=None,
+        inflight=SimpleNamespace(run=run),
+    )
+
+    def chain_result(chain):
+        assert chain[0] == info.normalized_pic
+        assert info.title in chain[1]
+        return "info"
+
+    event = SimpleNamespace(message_str=info.url, plain_result=str, chain_result=chain_result)
+    assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == expected
+    if not expected:
+        fetch.assert_not_awaited()

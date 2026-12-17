@@ -146,6 +146,7 @@ class PluginConfig:
 
     # auto detect --------------------------------------------------------
     enable_miniapp_detect: bool = False
+    detect_show_video_info: bool = True
     detect_show_cover: bool = True
     detect_show_uploader: bool = True
     detect_show_desc: bool = True
@@ -153,6 +154,7 @@ class PluginConfig:
     detect_show_link: bool = True
     detect_show_stats: bool = True
     detect_auto_summary: bool = False
+    detect_show_summary_tip: bool = True
     trigger_keywords: tuple[str, ...] = field(
         default_factory=lambda: tuple(_DEFAULT_TRIGGER_KEYWORDS.split(","))
     )
@@ -233,6 +235,9 @@ class PluginConfig:
             enable_miniapp_detect=_coerce_bool(
                 flat.get("enable_miniapp_detect"), d("enable_miniapp_detect")
             ),
+            detect_show_video_info=_coerce_bool(
+                flat.get("detect_show_video_info"), d("detect_show_video_info")
+            ),
             detect_show_cover=_coerce_bool(flat.get("detect_show_cover"), d("detect_show_cover")),
             detect_show_uploader=_coerce_bool(
                 flat.get("detect_show_uploader"), d("detect_show_uploader")
@@ -242,6 +247,9 @@ class PluginConfig:
             detect_show_link=_coerce_bool(flat.get("detect_show_link"), d("detect_show_link")),
             detect_show_stats=_coerce_bool(flat.get("detect_show_stats"), d("detect_show_stats")),
             detect_auto_summary=_coerce_bool(flat.get("detect_auto_summary"), d("detect_auto_summary")),
+            detect_show_summary_tip=_coerce_bool(
+                flat.get("detect_show_summary_tip"), d("detect_show_summary_tip")
+            ),
             trigger_keywords=_split_csv(flat.get("trigger_keywords")) or d("trigger_keywords"),
             enable_auto_push=_coerce_bool(flat.get("enable_auto_push"), d("enable_auto_push")),
             auto_push_summary=_coerce_bool(flat.get("auto_push_summary"), d("auto_push_summary")),
