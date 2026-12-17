@@ -50,3 +50,32 @@ async def test_auto_detect_messages(monkeypatch, settings, fail, expected):
     assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == expected
     if not expected:
         fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_napcat_json_without_text_resolves_part(monkeypatch):
+    base = VideoInfo(bvid="BV1xx411c7mD", title="课程")
+    fetch = AsyncMock(return_value=base)
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+    monkeypatch.setattr(auto_detect, "render_note_components", AsyncMock(return_value="结果"))
+    card = {"meta": {"detail_1": {"qqdocurl": "https://b23.tv/test"}}}
+    component = SimpleNamespace(type="json", data=card)
+    event = SimpleNamespace(
+        message_str="", message_obj=SimpleNamespace(message=[component]), plain_result=str
+    )
+    http = SimpleNamespace(follow_redirect=AsyncMock(return_value=base.url + "?share=1&p=3"))
+    generate = AsyncMock(return_value=SimpleNamespace(markdown="结果"))
+
+    async def run(key, factory):
+        assert key == base.bvid + "?p=3"
+        return await factory()
+
+    services = SimpleNamespace(
+        config=PluginConfig.from_mapping({"detect": {"detect_auto_summary": True,
+                                                     "detect_show_video_info": False}}),
+        enable_miniapp_detect=True, http_client=http, inflight=SimpleNamespace(run=run),
+        orchestrator=SimpleNamespace(generate=generate),
+    )
+    assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == [TIP, "结果"]
+    fetch.assert_awaited_once_with(http, base.bvid)
+    generate.assert_awaited_once_with(base.url + "?p=3")

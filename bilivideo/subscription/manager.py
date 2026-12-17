@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..core.types import LatestVideo
 from .store import JsonStore
 
 
@@ -14,6 +15,10 @@ class Subscription:
     mid: str
     name: str
     last_bvid: str = ""
+    # Only set while delivery is outstanding. Older stores have last_bvid alone.
+    scanned_bvid: str = ""
+    scanned_at: int = 0
+    pending: dict[str, tuple[LatestVideo, list[str]]] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any]) -> Subscription:
@@ -21,10 +26,16 @@ class Subscription:
             mid=str(raw.get("mid", "")),
             name=str(raw.get("name", "")),
             last_bvid=str(raw.get("last_bvid", "")),
+            scanned_bvid=raw.get("scanned_bvid", ""),
+            scanned_at=raw.get("scanned_at", 0),
+            pending={
+                key: (LatestVideo(**video), targets)
+                for key, (video, targets) in raw.get("pending", {}).items()
+            },
         )
 
-    def to_dict(self) -> dict[str, str]:
-        return {"mid": self.mid, "name": self.name, "last_bvid": self.last_bvid}
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass(slots=True, frozen=True)
@@ -56,7 +67,9 @@ class SubscriptionManager:
     # ------------------------------------------------------------------
     # subscriptions
     # ------------------------------------------------------------------
-    async def add_subscription(self, origin: str, mid: str, name: str) -> bool:
+    async def add_subscription(
+        self, origin: str, mid: str, name: str, *, last_bvid: str = "", scanned_at: int = 0
+    ) -> bool:
         added = False
 
         def _mutate(data: dict[str, Any]) -> None:
@@ -65,7 +78,7 @@ class SubscriptionManager:
             up_list = subs.setdefault("up_list", [])
             if any(up.get("mid") == mid for up in up_list):
                 return
-            up_list.append(Subscription(mid=mid, name=name).to_dict())
+            up_list.append(Subscription(mid, name, last_bvid, scanned_at=scanned_at).to_dict())
             added = True
 
         await self._store.mutate(_mutate)
@@ -111,14 +124,21 @@ class SubscriptionManager:
             out[origin] = [Subscription.from_mapping(up) for up in entry.get("up_list", [])]
         return out
 
-    async def update_last_video(self, origin: str, mid: str, bvid: str) -> None:
+    async def update_last_video(self, origin: str, mid: str, bvid: str, pubdate: int = 0) -> None:
+        await self.save_progress(origin, Subscription(mid, "", bvid, scanned_at=pubdate))
+
+    async def save_progress(self, origin: str, sub: Subscription) -> None:
+        """Commit discovery and outstanding deliveries together."""
+        progress = sub.to_dict()
+        progress.pop("name")
+
         def _mutate(data: dict[str, Any]) -> None:
             entry = data.get("subscriptions", {}).get(origin)
             if not entry:
                 return
             for up in entry.get("up_list", []):
-                if up.get("mid") == mid:
-                    up["last_bvid"] = bvid
+                if up.get("mid") == sub.mid:
+                    up.update(progress)
                     return
 
         await self._store.mutate(_mutate)

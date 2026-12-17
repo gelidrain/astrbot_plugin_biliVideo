@@ -28,9 +28,8 @@ from ..parsing.message_router import (
 )
 from ..parsing.triggers import TriggerSet
 from ..parsing.url_extractor import (
-    extract_bvid,
-    extract_long_url,
     extract_short_url,
+    extract_video_key,
     is_bilibili_domain,
 )
 from ..services import BiliVideoServices
@@ -69,15 +68,16 @@ async def handle_auto_detect(
         return
 
     # Skip pure @mention messages with no Bilibili hint
-    if ctx.has_at and not TriggerSet.has_bilibili_hint(ctx.plain_text):
+    if ctx.has_at and not ctx.json_card_text and not TriggerSet.has_bilibili_hint(ctx.plain_text):
         return
 
-    bvid = await _resolve_bvid(services, ctx, allow_full_text=not ctx.is_reply)
-    if not bvid:
+    key = await _resolve_video_key(services, ctx, allow_full_text=not ctx.is_reply)
+    if not key:
         return
 
     try:
-        info = await get_video_info(services.http_client, bvid)
+        info = await get_video_info(services.http_client, key.partition("?")[0])
+        info = info.for_key(key)
     except BiliVideoError as exc:
         services.logger.warning(f"video info fetch failed: {exc}")
         return
@@ -98,7 +98,7 @@ async def handle_auto_detect(
             yield event.plain_result("⏳ 正在生成视频总结...")  # type: ignore[attr-defined]
         try:
             note = await services.inflight.run(
-                bvid, lambda: services.orchestrator.generate(info.url)
+                key, lambda: services.orchestrator.generate(info.url)
             )
         except BiliVideoError as exc:
             yield event.plain_result(exc.user_message)  # type: ignore[attr-defined]
@@ -111,7 +111,7 @@ async def handle_auto_detect(
 # ──────────────────────────── helpers ──────────────────────────────
 
 
-async def _resolve_bvid(
+async def _resolve_video_key(
     services: BiliVideoServices,
     ctx,
     *,
@@ -136,30 +136,24 @@ async def _resolve_bvid(
         text_pool = f"{text_pool} {ctx.raw_message}"
 
     if bili_url:
-        bvid = extract_bvid(bili_url)
-        if bvid:
-            return bvid
+        key = extract_video_key(bili_url)
+        if key:
+            return key
         if is_bilibili_domain(bili_url):
             resolved = await services.http_client.follow_redirect(bili_url)
             if resolved:
-                bvid = extract_bvid(resolved)
-                if bvid:
-                    return bvid
+                key = extract_video_key(resolved)
+                if key:
+                    return key
 
-    bvid = extract_bvid(text_pool)
-    if bvid:
-        return bvid
-
-    long_url = extract_long_url(text_pool)
-    if long_url:
-        bvid = extract_bvid(long_url)
-        if bvid:
-            return bvid
+    key = extract_video_key(text_pool)
+    if key:
+        return key
 
     short_url = extract_short_url(text_pool)
     if short_url:
         resolved = await services.http_client.follow_redirect(short_url)
         if resolved:
-            return extract_bvid(resolved)
+            return extract_video_key(resolved)
 
     return None

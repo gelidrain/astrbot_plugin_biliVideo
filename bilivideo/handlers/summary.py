@@ -9,11 +9,11 @@ from ..core.exceptions import BiliVideoError
 from ..core.logging import get_logger
 from ..parsing.url_extractor import (
     detect_platform,
-    extract_bvid,
     extract_long_url,
     extract_short_url,
     extract_uid,
     extract_url,
+    extract_video_key,
     is_short_bili_url,
 )
 from ..services import BiliVideoServices
@@ -56,7 +56,9 @@ async def handle_summary(services: BiliVideoServices, event: object) -> AsyncIte
     yield event.plain_result("⏳ 正在生成总结,请稍候(可能需要 1-3 分钟)...")  # type: ignore[attr-defined]
     services.cooldown.punch(cooldown_key)
 
-    dedup_key = extract_bvid(video_url) or video_url
+    dedup_key = video_url
+    if detect_platform(video_url) == "bilibili":
+        dedup_key = extract_video_key(video_url) or video_url
     try:
         note = await services.inflight.run(
             dedup_key, lambda: services.orchestrator.generate(video_url)
@@ -148,9 +150,9 @@ def _extract_video_url(raw_msg: str, event: object) -> str:
                        extract_url(text))
                 if url:
                     return url
-                bvid = extract_bvid(text)
-                if bvid:
-                    return f"https://www.bilibili.com/video/{bvid}"
+                key = extract_video_key(text)
+                if key:
+                    return f"https://www.bilibili.com/video/{key}"
             # 处理 Json 段 (QQ 小程序卡片)
             if hasattr(comp, "data") and isinstance(comp.data, dict):
                 data = comp.data
@@ -171,9 +173,9 @@ def _extract_video_url(raw_msg: str, event: object) -> str:
                        extract_url(comp))
                 if url:
                     return url
-                bvid = extract_bvid(comp)
-                if bvid:
-                    return f"https://www.bilibili.com/video/{bvid}"
+                key = extract_video_key(comp)
+                if key:
+                    return f"https://www.bilibili.com/video/{key}"
         return None
 
     full_text = raw_msg
@@ -197,18 +199,12 @@ def _extract_video_url(raw_msg: str, event: object) -> str:
     args = parse_command_args(raw_msg)
     if args:
         first = args.split()[0]
-        bvid = extract_bvid(first)
-        if bvid:
-            return f"https://www.bilibili.com/video/{bvid}"
-        long_url = extract_long_url(first)
-        if long_url:
-            return long_url
-        short_url = extract_short_url(first)
-        if short_url:
-            return short_url
         generic_url = extract_url(first)
         if generic_url:
             return generic_url
+        key = extract_video_key(first)
+        if key:
+            return f"https://www.bilibili.com/video/{key}"
 
     long_url = extract_long_url(raw_msg) or extract_long_url(full_text)
     if long_url:
@@ -222,17 +218,18 @@ def _extract_video_url(raw_msg: str, event: object) -> str:
     if generic_url:
         return generic_url
 
-    bvid = extract_bvid(raw_msg) or extract_bvid(full_text)
-    if bvid:
-        return f"https://www.bilibili.com/video/{bvid}"
+    key = extract_video_key(raw_msg) or extract_video_key(full_text)
+    if key:
+        return f"https://www.bilibili.com/video/{key}"
     return ""
+
 
 async def _canonicalize_video_url(services: BiliVideoServices, video_url: str) -> str:
     if detect_platform(video_url) != "bilibili":
         return video_url
-    bvid = extract_bvid(video_url)
-    if bvid:
-        return f"https://www.bilibili.com/video/{bvid}"
+    key = extract_video_key(video_url)
+    if key:
+        return f"https://www.bilibili.com/video/{key}"
     if not is_short_bili_url(video_url):
         return video_url
     logger.debug(f"resolving manual summary short url={video_url}")
@@ -240,9 +237,9 @@ async def _canonicalize_video_url(services: BiliVideoServices, video_url: str) -
     if not resolved:
         logger.warning(f"short url resolve failed: {video_url}")
         return ""
-    bvid = extract_bvid(resolved)
-    if not bvid:
-        logger.warning(f"short url resolved without bvid: {resolved}")
+    key = extract_video_key(resolved)
+    if not key:
+        logger.warning(f"short url resolved without key: {resolved}")
         return ""
-    logger.debug(f"resolved b23 short url to bvid={bvid}")
-    return f"https://www.bilibili.com/video/{bvid}"
+    logger.debug(f"resolved b23 short url to key={key}")
+    return f"https://www.bilibili.com/video/{key}"

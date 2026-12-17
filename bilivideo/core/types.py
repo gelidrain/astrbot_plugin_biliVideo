@@ -7,7 +7,7 @@ typo-prone string indexing, and makes serialization explicit.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 
@@ -27,6 +27,17 @@ class VideoInfo:
     danmaku: int = 0
     like: int = 0
     raw: dict[str, Any] = field(default_factory=dict)
+    part: int = 1
+
+    def for_key(self, key: str) -> VideoInfo:
+        """Keep shared API metadata immutable when selecting a part."""
+        page = int(key.partition("?p=")[2] or 1)
+        pages = self.raw.get("pages") or []
+        if page == 1 and len(pages) <= 1:
+            return self
+        data = pages[page - 1] if 0 < page <= len(pages) else {}
+        title = f"{self.title} P{page} {data.get('part', '')}".strip()
+        return replace(self, part=page, title=title, duration=data.get("duration") or self.duration)
 
     @property
     def normalized_pic(self) -> str:
@@ -36,7 +47,8 @@ class VideoInfo:
 
     @property
     def url(self) -> str:
-        return f"https://www.bilibili.com/video/{self.bvid}"
+        suffix = f"?p={self.part}" if self.part > 1 else ""
+        return f"https://www.bilibili.com/video/{self.bvid}{suffix}"
 
 
 @dataclass(slots=True, frozen=True)

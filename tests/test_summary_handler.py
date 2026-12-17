@@ -75,3 +75,12 @@ async def test_canonicalize_keeps_non_bilibili_url_with_bv_like_text() -> None:
 
     assert await _canonicalize_video_url(services, url) == url
     assert services.http_client.urls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["?p=3", "/?share=abc%2F&p=03&t=4", "?p=3，"])
+async def test_preserve_part(suffix):
+    base = "https://www.bilibili.com/video/BV1xx411c7mD"
+    url = _extract_video_url("/总结 " + base + suffix, object())
+    assert await _canonicalize_video_url(_Services(None), url) == base + "?p=3"
+    assert await _canonicalize_video_url(_Services(base + suffix), "https://b23.tv/a") == base + "?p=3"

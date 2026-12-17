@@ -104,3 +104,15 @@ async def test_search_videos_falls_back_from_wbi_error(monkeypatch) -> None:
     assert result is not None
     assert result.results[0].title == "legacy"
     assert [url for url, _ in client.calls] == [ENDPOINT_SEARCH_TYPE_WBI, ENDPOINT_SEARCH_TYPE]
+
+
+@pytest.mark.asyncio
+async def test_latest_videos_strict_check_propagates_error(monkeypatch):
+    async def signed(params, *, client=None):
+        return {**params, "w_rid": "x"}
+
+    monkeypatch.setattr(endpoints, "sign_params", signed)
+    client = _StubClient([NetworkError()])
+    with pytest.raises(NetworkError):
+        await endpoints.get_latest_videos(client, "123", page=2, strict=True)
+    assert client.calls[0][1]["pn"] == 2

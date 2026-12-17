@@ -404,3 +404,20 @@ async def test_llm_timeout_surfaces_specific_error(monkeypatch) -> None:
 
     assert "AI 总结超时" in excinfo.value.user_message
     assert pipeline.cleanup_calls == [output.audio]  # cleanup still runs in finally
+
+
+@pytest.mark.asyncio
+async def test_part_cache_and_metadata_are_isolated(monkeypatch):
+    info = VideoInfo(bvid="BV1xx411c7mD", title="课程",
+                     raw={"pages": [{"part": "一"}, {"part": "二", "duration": 123}]})
+    _patch_get_video_info(monkeypatch, info)
+    llm = _StubLLM()
+    orch = SummaryOrchestrator(config=PluginConfig.from_mapping({}), llm=llm,
+                               pipeline=_StubPipeline(_make_pipeline_output()), http_client=_StubHTTP())
+    first = await orch.generate(info.url)
+    second = await orch.generate(info.url + "?p=2")
+    assert second is await orch.generate(info.url + "?p=2&share=1")
+    assert len(llm.calls) == 2
+    assert second.video_info.url == info.url + "?p=2"
+    assert second.video_info.duration == 123
+    assert first.video_info.url == info.url

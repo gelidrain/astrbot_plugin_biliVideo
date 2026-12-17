@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 
 from ..api.endpoints import (
@@ -14,6 +15,7 @@ from ..api.endpoints import (
 from ..core.exceptions import BiliVideoError
 from ..parsing.url_extractor import extract_uid
 from ..services import BiliVideoServices
+from ..subscription.updates import unseen_videos
 from ._render_helper import render_note_components
 from ._send_helper import yield_note_response
 from ._utils import parse_command_args, require_access
@@ -50,12 +52,13 @@ async def handle_subscribe(services: BiliVideoServices, event: object) -> AsyncI
         yield event.plain_result(f"❌ 已达到最大订阅数 ({services.config.max_subscriptions})")  # type: ignore[attr-defined]
         return
 
+    started = int(time.time())
+    videos = await get_latest_videos(services.http_client, mid, count=1)
     if not name:
         info = await get_uploader_info(services.http_client, mid)
         if info is not None:
             name = info.name
         else:
-            videos = await get_latest_videos(services.http_client, mid, count=1)
             if videos:
                 try:
                     video_info = await get_video_info(services.http_client, videos[0].bvid)
@@ -67,11 +70,12 @@ async def handle_subscribe(services: BiliVideoServices, event: object) -> AsyncI
                 name = f"UP主_{mid}"
 
     try:
-        added = await services.subscription_manager.add_subscription(origin, mid, name)
-        if added:
-            videos = await get_latest_videos(services.http_client, mid, count=1)
-            if videos:
-                await services.subscription_manager.update_last_video(origin, mid, videos[0].bvid)
+        # Write the initial checkpoint with the subscription. If the channel
+        # is empty or temporarily unavailable, catch posts from now on.
+        added = await services.subscription_manager.add_subscription(
+            origin, mid, name, last_bvid=videos[0].bvid if videos else "",
+            scanned_at=videos[0].pubdate if videos else started,
+        )
     except OSError as exc:
         services.logger.error(f"subscribe save failed for {mid}: {exc}")
         yield event.plain_result(_SAVE_FAILED_MESSAGE)  # type: ignore[attr-defined]
@@ -150,61 +154,73 @@ async def handle_check_updates(
         f"🔍 正在检查 {len(subs)} 个UP主的更新...\n这可能需要一些时间,请耐心等待"
     )
 
-    found = 0
+    found = failed = 0
+    manager = services.subscription_manager
     for up in subs:
         try:
-            # Same per-subscription lock as the scheduled push loop. The video
-            # is CLAIMED (last_bvid recorded) inside the lock so the other path
-            # can't push it too; the minutes-long generate/send runs outside
-            # the lock so a manual check never stalls the scheduled loop, and
-            # no yield happens while the lock is held.
-            latest = None
             async with services.push_locks.acquire((origin, up.mid)):
-                fresh = await services.subscription_manager.get_subscription(origin, up.mid)
+                fresh = await manager.get_subscription(origin, up.mid)
                 if fresh is None:
                     continue
-                videos = await get_latest_videos(services.http_client, fresh.mid, count=1)
+                videos = await unseen_videos(services.http_client, fresh)
                 if not videos:
                     continue
-                candidate = videos[0]
-                if candidate.bvid == fresh.last_bvid:
+                if not fresh.last_bvid and not fresh.scanned_at and not fresh.scanned_bvid:
+                    first = videos[0]
+                    await manager.update_last_video(origin, up.mid, first.bvid, first.pubdate)
                     continue
-                await services.subscription_manager.update_last_video(
-                    origin, fresh.mid, candidate.bvid
-                )
-                if not fresh.last_bvid:
-                    continue  # first sighting is only recorded, not pushed
-                latest = candidate
-            if latest is None:
-                continue
-            found += 1
-            yield event.plain_result(  # type: ignore[attr-defined]
-                f"🔔 UP主【{up.name}】有新视频!\n📺 {latest.title}\n⏳ 正在生成总结..."
-            )
-            try:
-                note = await services.orchestrator.generate(
-                    f"https://www.bilibili.com/video/{latest.bvid}"
-                )
-            except BiliVideoError as exc:
-                services.logger.warning(
-                    f"manual check summary failed for {up.name} bvid={latest.bvid}: {exc}"
-                )
+                cursor = fresh.scanned_bvid or fresh.last_bvid
+
+            for latest in videos:
+                # Claim only this item. A cancelled command must leave later
+                # videos available to the next manual or scheduled scan.
+                async with services.push_locks.acquire((origin, up.mid)):
+                    fresh = await manager.get_subscription(origin, up.mid)
+                    if fresh is None or (fresh.scanned_bvid or fresh.last_bvid) != cursor:
+                        break
+                    if services.config.enable_auto_push:
+                        others = [t for t in await manager.get_push_origins() if t != origin]
+                        if others:
+                            fresh.pending[latest.bvid] = (latest, others)
+                    cursor = latest.bvid
+                    fresh.scanned_at = latest.pubdate
+                    if fresh.pending:
+                        fresh.scanned_bvid = cursor
+                    else:
+                        fresh.last_bvid = cursor
+                    await manager.save_progress(origin, fresh)
+                found += 1
                 yield event.plain_result(  # type: ignore[attr-defined]
-                    f"{exc.user_message}\n"
-                    "⚠️ 已记录该视频,避免下次检查重复提醒。需要重试请手动发送 "
-                    f"/总结 https://www.bilibili.com/video/{latest.bvid}"
+                    f"🔔 UP主【{up.name}】有新视频!\n📺 {latest.title}\n"
+                    f"🔗 https://www.bilibili.com/video/{latest.bvid}\n⏳ 正在生成总结..."
                 )
-                continue
-            components = await render_note_components(services, note.markdown)
-            async for resp in yield_note_response(
-                services, event, components, video_info=note.video_info
-            ):
-                yield resp
-            await asyncio.sleep(2)
+                try:
+                    note = await services.orchestrator.generate(
+                        f"https://www.bilibili.com/video/{latest.bvid}"
+                    )
+                except BiliVideoError as exc:
+                    services.logger.warning(
+                        f"manual check summary failed for {up.name} bvid={latest.bvid}: {exc}"
+                    )
+                    yield event.plain_result(  # type: ignore[attr-defined]
+                        f"{exc.user_message}\n"
+                        "⚠️ 已记录该视频,避免下次检查重复提醒。需要重试请手动发送 "
+                        f"/总结 https://www.bilibili.com/video/{latest.bvid}"
+                    )
+                    continue
+                components = await render_note_components(services, note.markdown)
+                async for resp in yield_note_response(
+                    services, event, components, video_info=note.video_info
+                ):
+                    yield resp
+                await asyncio.sleep(2)
         except (BiliVideoError, OSError) as exc:
+            failed += 1
             services.logger.warning(f"check failed for {up.name}: {exc}")
 
-    if found == 0:
-        yield event.plain_result("✅ 检查完成,所有订阅的UP主暂无新视频")  # type: ignore[attr-defined]
+    if failed:
+        yield event.plain_result(f"⚠️ 发现 {found} 个新视频，{failed} 个UP主检查失败，请稍后重试")
+    elif found:
+        yield event.plain_result(f"✅ 检查完成,共发现 {found} 个新视频")
     else:
-        yield event.plain_result(f"✅ 检查完成,共发现 {found} 个新视频")  # type: ignore[attr-defined]
+        yield event.plain_result("✅ 检查完成,所有订阅的UP主暂无新视频")

@@ -1,11 +1,4 @@
-"""Scheduled push callback used by `CheckScheduler`.
-
-Invoked once per UP per polling cycle. We:
-  * fetch the latest video for the UP
-  * compare against `last_bvid` to decide whether to push
-  * either generate a summary + push it, or push the basic info if the
-    user has disabled `auto_push_summary`
-"""
+"""Scheduled delivery and per-target retries for subscription updates."""
 
 from __future__ import annotations
 
@@ -13,12 +6,12 @@ import contextlib
 import time
 from typing import Any
 
-from ..api.endpoints import get_latest_videos
 from ..core.exceptions import BiliVideoError
 from ..core.types import LatestVideo, VideoInfo
 from ..messaging.forward import build_video_forward_nodes
 from ..services import BiliVideoServices
 from ..subscription.manager import Subscription
+from ..subscription.updates import unseen_videos
 from ._render_helper import render_note_components
 
 try:
@@ -51,55 +44,65 @@ async def _push_if_new(
     origin: str,
     sub: Subscription,
 ) -> int:
+    manager = services.subscription_manager
+    targets = await manager.get_push_origins() or [origin]
     try:
-        videos = await get_latest_videos(services.http_client, sub.mid, count=1)
+        videos = await unseen_videos(services.http_client, sub)
     except BiliVideoError as exc:
         services.logger.warning(f"latest fetch failed for {sub.name}: {exc}")
-        return 0
-    if not videos:
-        return 0
-
-    latest = videos[0]
-    if latest.bvid == sub.last_bvid:
+        videos = []  # previously queued deliveries can still be retried
+    if videos and not sub.last_bvid and not sub.scanned_at and not sub.scanned_bvid:
+        latest = videos[0]
+        await manager.update_last_video(origin, sub.mid, latest.bvid, latest.pubdate)
         return 0
 
-    if not sub.last_bvid:
-        await services.subscription_manager.update_last_video(origin, sub.mid, latest.bvid)
-        return 0
+    if videos:
+        for video in videos:
+            sub.pending.setdefault(video.bvid, (video, targets.copy()))
+        sub.scanned_bvid = videos[-1].bvid
+        sub.scanned_at = videos[-1].pubdate
+        await manager.save_progress(origin, sub)
 
-    services.logger.info(f"new video for {sub.name}: {latest.title}")
-    chain_components = await _build_chain(services, sub, latest)
-    if not chain_components:
-        services.logger.warning(f"empty push chain for {sub.name}; skipping send")
-        return 0
+    pushed = 0
+    for bvid, (video, waiting) in list(sub.pending.items()):
+        # Removed targets must never receive retries. Checkpoint after each
+        # accepted send so a cancelled scan won't repeat it on the next run.
+        active = [target for target in waiting if target in targets]
+        if active != waiting:
+            waiting[:] = active
+            await _save_delivery(services, origin, sub, bvid)
+        if not active:
+            continue
+        components = await _build_chain(services, sub, video)
+        if not components:
+            continue
+        sent = False
+        for target in active:
+            try:
+                mc = MessageChain(chain=components)
+                ok = await services.astrbot_context.send_message(target, mc)
+            except Exception as exc:
+                services.logger.error(f"push to {target} failed: {exc}")
+                continue
+            if not ok:
+                services.logger.warning(f"push to {target} rejected for {bvid}")
+                continue
+            sent = True
+            waiting.remove(target)
+            await _save_delivery(services, origin, sub, bvid)
+        pushed += int(sent)
+    return pushed
 
-    push_origins = await services.subscription_manager.get_push_origins() or [origin]
-    sent_count = 0
-    for target in push_origins:
-        try:
-            mc = MessageChain(chain=chain_components)
-            await services.astrbot_context.send_message(target, mc)  # type: ignore[attr-defined]
-            sent_count += 1
-        except Exception as exc:
-            services.logger.error(f"push to {target} failed: {exc}")
 
-    if sent_count > 0:
-        try:
-            await services.subscription_manager.update_last_video(origin, sub.mid, latest.bvid)
-        except OSError as exc:
-            services.logger.error(
-                f"pushed {latest.bvid} but persisting last_bvid failed: {exc}; may re-push next cycle"
-            )
-        return 1
-
-    services.logger.warning(
-        f"new video for {sub.name} was not marked as pushed because all targets failed: "
-        f"bvid={latest.bvid} targets={push_origins}"
-    )
-    return 0
-
-
-# ──────────────────────────── helpers ──────────────────────────────
+async def _save_delivery(
+    services: BiliVideoServices, origin: str, sub: Subscription, bvid: str
+) -> None:
+    if not sub.pending[bvid][1]:
+        del sub.pending[bvid]
+    if not sub.pending:
+        sub.last_bvid = sub.scanned_bvid
+        sub.scanned_bvid = ""
+    await services.subscription_manager.save_progress(origin, sub)
 
 
 async def _build_chain(
@@ -141,7 +144,7 @@ async def _build_chain(
         rendered = await render_note_components(services, note.markdown)
     except BiliVideoError as exc:
         services.logger.warning(f"summary generation failed: {exc}")
-        rendered = exc.user_message
+        return [Plain(f"{push_header}📺 {latest.title}\n🔗 {video_url}\n{exc.user_message}")]
 
     if config.enable_forward_message and info is not None:
         try:

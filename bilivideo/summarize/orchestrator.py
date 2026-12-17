@@ -32,7 +32,7 @@ from ..llm.structured_summary import (
     parse_structured_summary,
     structured_summary_to_markdown,
 )
-from ..parsing.url_extractor import extract_bvid
+from ..parsing.url_extractor import detect_platform, extract_video_key
 from ..transcription.pipeline import TranscriptPipeline
 from .post_process import replace_timestamp_markers, smart_truncate
 
@@ -84,19 +84,20 @@ class SummaryOrchestrator:
         return await self._generate(video_url)
 
     async def _generate(self, video_url: str) -> NoteResult:
-        bvid = extract_bvid(video_url)
-        cache_key = self._summary_cache_key(bvid) if bvid else None
+        key = extract_video_key(video_url) if detect_platform(video_url) == "bilibili" else None
+        cache_key = self._summary_cache_key(key) if key else None
         if cache_key:
             cached = await self._cache.get(cache_key)
             if cached is not None:
-                logger.info(f"summary cache hit for {bvid}")
+                logger.info(f"summary cache hit for {key}")
                 return cached
         info: VideoInfo | None = None
-        if bvid:
+        if key:
             try:
-                info = await get_video_info(self._http, bvid)
+                info = await get_video_info(self._http, key.partition("?")[0])
+                info = info.for_key(key)
             except BiliVideoError as exc:
-                logger.warning(f"video info lookup failed for {bvid}: {exc}")
+                logger.warning(f"video info lookup failed for {key}: {exc}")
 
         try:
             output = await self._pipeline.fetch(

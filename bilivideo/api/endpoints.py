@@ -113,16 +113,25 @@ async def get_uploader_info(client: BilibiliHTTPClient, mid: str) -> UploaderInf
 
 
 async def get_latest_videos(
-    client: BilibiliHTTPClient, mid: str, *, count: int = 5
+    client: BilibiliHTTPClient,
+    mid: str,
+    *,
+    count: int = 5,
+    page: int = 1,
+    strict: bool = False,
 ) -> list[LatestVideo]:
-    params = {"mid": mid, "ps": count, "pn": 1, "order": "pubdate"}
+    params = {"mid": mid, "ps": count, "pn": page, "order": "pubdate"}
     signed = await sign_params(params, client=client)
     if "w_rid" not in signed:
+        if strict:
+            raise BiliVideoError("WBI signing unavailable")
         logger.warning(f"get_latest_videos({mid}) skipped: WBI signing unavailable")
         return []
     try:
         payload = await client.request_json("GET", ENDPOINT_USER_VIDEOS, params=signed)
     except (BilibiliAPIError, NetworkError) as exc:
+        if strict:
+            raise
         logger.warning(f"get_latest_videos({mid}) failed: {exc}")
         return []
 

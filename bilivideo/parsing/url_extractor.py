@@ -71,6 +71,21 @@ def extract_bvid(text: str) -> str | None:
     return match.group(0) if match else None
 
 
+def extract_video_key(text: str) -> str | None:
+    """BV plus a validated part number, without tracking parameters."""
+    match = BV_REGEX.search(text or "")
+    if not match:
+        return None
+    bvid = match.group()
+    suffix = re.match(r"/?\?([^\s#<>\"']*)", text[match.end():])
+    if suffix:
+        query = urllib.parse.parse_qs(_clean_url_token(suffix[1]).replace("&amp;", "&"))
+        part = query.get("p", [""])[-1]
+        if re.fullmatch(r"[0-9]{1,9}", part) and int(part) > 1:
+            return f"{bvid}?p={int(part)}"
+    return bvid
+
+
 def extract_uid(text: str) -> str | None:
     """Extract a Bilibili UID from a raw UID, space link, or other text."""
 

@@ -46,7 +46,8 @@ def _info(bvid: str = "BV1test", title: str = "标题") -> VideoInfo:
     return VideoInfo(bvid=bvid, title=title, pic="https://img/x.jpg", owner_name="UP")
 
 
-def test_raises_without_astrbot() -> None:
+def test_raises_without_astrbot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(forward, "Node", None)
     with pytest.raises(RuntimeError):
         forward.build_video_forward_nodes(_info(), "text", bot_name="b", bot_uin="0")
     with pytest.raises(RuntimeError):

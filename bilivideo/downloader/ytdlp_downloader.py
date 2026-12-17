@@ -24,7 +24,7 @@ from ..core.constants import QUALITY_TO_KBPS, YTDLP_SOCKET_TIMEOUT_SECONDS
 from ..core.exceptions import DownloadError, TranscriptionError
 from ..core.logging import get_logger
 from ..core.types import AudioDownloadResult, TranscriptResult, TranscriptSegment
-from ..parsing.url_extractor import detect_platform
+from ..parsing.url_extractor import detect_platform, extract_video_key
 
 logger = get_logger("BiliVideo/Download")
 
@@ -227,6 +227,7 @@ class YtDlpDownloader:
 
         opts = {
             "writesubtitles": True,
+            "noplaylist": True,
             "writeautomaticsub": True,
             "subtitleslangs": lang_list,
             "subtitlesformat": "srt/json3/best",
@@ -307,8 +308,8 @@ def _wrap_download_error(exc: Exception, video_url: str) -> DownloadError:
 
 
 def _extract_video_id_from_url(url: str) -> str | None:
-    match = re.search(r"BV[0-9A-Za-z]{10}", url or "")
-    return match.group(0) if match else None
+    key = extract_video_key(url)
+    return key.replace("?p=", "_p") if key else None
 
 
 def _stable_video_id(url: str) -> str:
