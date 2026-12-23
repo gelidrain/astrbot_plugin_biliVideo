@@ -25,6 +25,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   model writes it at the end of the body text.
 - New Python dependency: `jinja2` (already required by AstrBot).
 
+### Changed
+
+- The summary prompt now asks the model to correct obvious speech-recognition
+  errors in terms and names when the context leaves one correct spelling, and
+  to keep the transcript wording otherwise.
+
 ## v2.1.0 (2026-08-29) — Markdown/LaTeX 渲染与结构化时间戳
 
 > Feature release from
