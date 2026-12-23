@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from bilivideo.render.note_html import build_note_html
+from bilivideo.summarize.post_process import replace_timestamp_markers
 
 
 def _main(markdown: str) -> str:
@@ -43,6 +44,37 @@ def test_chapter_timestamp_moves_into_heading(chapter: str) -> None:
     assert "<h2>章节</h2>" in body
     assert body.count('<span class="ts">01:02</span>') == 1
     assert "<p>正文</p>" in body
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["- 正文 *Content-[01:02]*", "- 正文\n  *Content-[01:02]*", "- 正文\n- *Content-[01:02]*"],
+)
+def test_only_timestamp_at_chapter_end_moves_into_heading(content: str) -> None:
+    body = _main(replace_timestamp_markers(f"## 章节\n{content}\n\n## 下一章\n内容"))
+    heading, content_html = body.split('<div class="content">')[:2]
+
+    assert '<span class="ts">01:02</span>' in heading
+    assert 'class="ts"' not in content_html
+    assert "<li>正文</li>" in content_html
+    assert content_html.count("<li>") == 1
+
+
+@pytest.mark.parametrize(
+    "chapter",
+    [
+        "## 章节\n- 甲 [01:02]\n- 乙 [03:04]",
+        "## 章节\n- 在 [01:02] 处演示",
+        "## 章节\n- 甲 [01:02]\n- 乙",
+        "## 章节 [00:01]\n- 正文 [01:02]",
+        "## 章节\n| 步骤 | 时间 |\n| --- | --- |\n| 甲 | [01:02] |",
+    ],
+)
+def test_content_timestamps_stay_in_body(chapter: str) -> None:
+    heading, content_html = _main(chapter).split('<div class="content">')
+
+    assert "01:02" not in heading
+    assert '<span class="ts">01:02</span>' in content_html
 
 
 def test_timestamps_and_math_inside_code_stay_literal() -> None:

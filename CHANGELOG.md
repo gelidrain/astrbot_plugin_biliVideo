@@ -21,6 +21,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The new template parses Chinese emphasis such as `**重点：**内容`, which plain
   CommonMark leaves as literal asterisks, and does not mistake prices like
   `$5 涨到 $10` for formulas.
+- The new template moves a chapter's only timestamp into its heading when the
+  model writes it at the end of the body text.
 - New Python dependency: `jinja2` (already required by AstrBot).
 
 ## v2.1.0 (2026-08-29) — Markdown/LaTeX 渲染与结构化时间戳

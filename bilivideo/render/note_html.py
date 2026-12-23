@@ -36,6 +36,13 @@ _TEMPLATE_PATH = Path(__file__).with_name("note.html.j2")
 _FONTS_DIR = Path(__file__).resolve().parents[2] / "fonts"
 
 _TIMESTAMP_RE = re.compile(r"(?:⏱\s*)?\[((?:\d{1,2}:)?\d{1,2}:\d{2})\]")
+_TEXT_BLOCK_CLOSERS = {
+    "paragraph_close",
+    "list_item_close",
+    "bullet_list_close",
+    "ordered_list_close",
+    "blockquote_close",
+}
 _CJK_RE = re.compile(r"[぀-ヿ㐀-鿿가-힯豈-﫿]")
 
 # Formulas are rasterized above the largest practical screenshot scale.
@@ -142,6 +149,8 @@ def _build_section(
                 body[1].children = md.parseInline(rest, env)[0].children
             else:
                 body = body[3:]
+    if not timestamp:
+        timestamp = _pop_trailing_timestamp(body)
 
     title_html = md.renderer.render([heading], md.options, env).strip()
     return NoteSection(
@@ -150,6 +159,48 @@ def _build_section(
         body_html=md.renderer.render(body, md.options, env),
         is_summary="AI总结" in re.sub(r"\s", "", heading.content),
     )
+
+
+def _pop_trailing_timestamp(body: list[Token]) -> str:
+    """Remove and return a chapter's only timestamp if it ends the body text.
+
+    Several timestamps, or one inside a sentence or table, refer to specific
+    content rather than the chapter, so they stay where they are.
+    """
+
+    texts = [
+        child.content
+        for token in body
+        for child in token.children or []
+        if child.type == "text"
+    ]
+    if sum(len(_TIMESTAMP_RE.findall(text)) for text in texts) != 1:
+        return ""
+
+    index = len(body) - 1
+    while index >= 0 and body[index].type in _TEXT_BLOCK_CLOSERS:
+        index -= 1
+    children = body[index].children if index >= 0 and body[index].type == "inline" else None
+    if not children or children[-1].type != "text":
+        return ""
+    text = children[-1].content.rstrip()
+    match = _TIMESTAMP_RE.search(text)
+    if not match or match.end() != len(text):
+        return ""
+
+    children[-1].content = text[: match.start()].rstrip()
+    while children and (
+        children[-1].type in {"softbreak", "hardbreak"}
+        or (children[-1].type == "text" and not children[-1].content)
+    ):
+        children.pop()
+    if not children:
+        # Drop the blocks that held only the marker, e.g. an empty list item.
+        start, end = index, index + 1
+        while start > 0 and end < len(body) and body[start - 1].nesting == 1:
+            start, end = start - 1, end + 1
+        del body[start:end]
+    return match.group(1)
 
 
 @functools.lru_cache(maxsize=1)
