@@ -14,6 +14,7 @@ import re
 import shutil
 import threading
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -257,15 +258,18 @@ class YtDlpDownloader:
         # parse; sweep them afterwards so they don't accumulate forever. The
         # audio file is a single-suffix "{video_id}.mp3" and is not matched.
         try:
-            for lang in lang_list:
-                if lang in subtitles:
-                    return _parse_sub(subtitles[lang], lang, target, video_id)
-            # any other available language except 'danmaku'
-            for lang, sub_info in subtitles.items():
-                if lang == "danmaku":
-                    continue
-                return _parse_sub(sub_info, lang, target, video_id)
-            return None
+            language = next((lang for lang in lang_list if lang in subtitles), None)
+            if language is None:
+                language = next((lang for lang in subtitles if lang != "danmaku"), None)
+            if language is None:
+                return None
+            transcript = _parse_sub(subtitles[language], language, target, video_id)
+            if transcript:
+                metadata = {
+                    key: info[key] for key in ("title", "uploader", "channel", "tags") if info.get(key)
+                }
+                return replace(transcript, raw={**(transcript.raw or {}), **metadata})
+            return transcript
         finally:
             for path in target.glob(f"{video_id}.*.*"):
                 try:

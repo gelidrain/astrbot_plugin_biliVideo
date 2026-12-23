@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 
 from ..api.client import BilibiliHTTPClient
-from ..api.endpoints import get_video_info
+from ..api.endpoints import get_video_info, get_video_tags
 from ..cache.lru_ttl import LRUTTLCache
 from ..core.config import PluginConfig
 from ..core.constants import SUMMARY_CACHE_MAX, SUMMARY_CACHE_TTL_SECONDS
@@ -33,7 +33,7 @@ from ..llm.structured_summary import (
     structured_summary_to_markdown,
 )
 from ..parsing.url_extractor import detect_platform, extract_video_key
-from ..transcription.pipeline import TranscriptPipeline
+from ..transcription.pipeline import PipelineOutput, TranscriptPipeline
 from .post_process import replace_timestamp_markers, smart_truncate
 
 logger = get_logger("BiliVideo/Summary")
@@ -44,6 +44,31 @@ class NoteResult:
     markdown: str
     video_info: VideoInfo | None
     used_subtitle: bool
+
+
+def _video_heading(info: VideoInfo | None, output: PipelineOutput) -> tuple[str, str]:
+    audio = output.audio
+    audio_meta = audio.raw_info if audio else {}
+    subtitle_meta = output.transcript.raw or {}
+    title = (
+        (info and info.title)
+        or (audio and audio.title)
+        or subtitle_meta.get("title")
+        or "视频总结"
+    )
+    title = " ".join(str(title).splitlines()).strip() or "视频总结"
+    for name in (
+        info and info.owner_name,
+        audio_meta.get("uploader"),
+        subtitle_meta.get("uploader"),
+        audio_meta.get("channel"),
+        subtitle_meta.get("channel"),
+    ):
+        if isinstance(name, str):
+            author = " ".join(name.splitlines()).strip()
+            if author.casefold() not in ("", "未知", "unknown"):
+                return title, author
+    return title, ""
 
 
 class SummaryOrchestrator:
@@ -115,27 +140,22 @@ class SummaryOrchestrator:
                 user_message="❌ 转写流程异常,请稍后重试",
             ) from exc
 
-        title = (output.audio.title if output.audio else (info.title if info else "")) or "视频总结"
-        tags = ""
-        if output.audio:
-            raw_tags = (output.audio.raw_info or {}).get("tags")
-            if isinstance(raw_tags, list):
-                tags = ", ".join(str(t) for t in raw_tags)
-            elif isinstance(raw_tags, str):
-                tags = raw_tags
-
-        prompt_args = {
-            "title": title,
-            "segments": output.transcript.segments,
-            "tags": tags,
-            "style": self._config.note_style,
-            "enable_link": self._config.enable_link,
-            "enable_summary": self._config.enable_summary,
-        }
-        legacy_prompt = build_prompt(**prompt_args, structured_output=False)
-        structured_prompt = build_prompt(**prompt_args, structured_output=True)
-
         try:
+            title, author = _video_heading(info, output)
+            tags = await self._video_tags(key, output)
+            prompt_args = {
+                "title": title,
+                "author": author,
+                "segments": output.transcript.segments,
+                "tags": tags,
+                "video_info": info,
+                "style": self._config.note_style,
+                "enable_link": self._config.enable_link,
+                "enable_summary": self._config.enable_summary,
+            }
+            legacy_prompt = build_prompt(**prompt_args, structured_output=False)
+            structured_prompt = build_prompt(**prompt_args, structured_output=True)
+
             markdown = await self._request_markdown(
                 legacy_prompt=legacy_prompt,
                 structured_prompt=structured_prompt,
@@ -163,6 +183,12 @@ class SummaryOrchestrator:
         if self._config.enable_link:
             markdown = replace_timestamp_markers(markdown)
 
+        # Both structured and plain responses can contain a guessed attribution.
+        heading = f"# {title} - {author}" if author else f"# {title}"
+        first, _, body = markdown.lstrip().partition("\n")
+        if first.split(maxsplit=1)[:1] != ["#"]:
+            body = markdown
+        markdown = heading + ("\n\n" + body.lstrip("\r\n") if body else "")
         markdown = smart_truncate(markdown, self._config.max_note_length)
 
         result = NoteResult(
@@ -173,6 +199,24 @@ class SummaryOrchestrator:
         if cache_key:
             await self._cache.set(cache_key, result)
         return result
+
+    async def _video_tags(self, key: str | None, output: PipelineOutput) -> str:
+        audio_info = output.audio.raw_info if output.audio else None
+        for metadata in (audio_info, output.transcript.raw):
+            tags = (metadata or {}).get("tags")
+            if isinstance(tags, list):
+                tags = ", ".join(t.strip() for t in tags if isinstance(t, str) and t.strip())
+            if isinstance(tags, str) and tags.strip():
+                return tags.strip()
+
+        if key:
+            bvid = key.partition("?")[0]
+            try:
+                names = await asyncio.wait_for(get_video_tags(self._http, bvid), timeout=3)
+                return ", ".join(names)
+            except (BiliVideoError, asyncio.TimeoutError) as exc:
+                logger.warning(f"video tag lookup failed for {bvid}: {exc!r}")
+        return ""
 
     async def _request_markdown(
         self,

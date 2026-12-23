@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from unittest.mock import patch
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from bilivideo.core.types import (
     TranscriptSegment,
     VideoInfo,
 )
+from bilivideo.downloader.ytdlp_downloader import YtDlpDownloader
 from bilivideo.llm.structured_summary import StructuredSummaryAttempt
 from bilivideo.summarize.orchestrator import SummaryOrchestrator
 from bilivideo.transcription.pipeline import PipelineOutput
@@ -79,11 +81,12 @@ class _StubPipeline:
 
 @dataclass
 class _StubHTTP:
-    """No-op HTTP client stub. The orchestrator only calls `get_video_info`
-    on it via the api.endpoints helper, which we monkeypatch separately.
-    """
+    tag_requests: list[str] = field(default_factory=list)
 
-    cookies: dict[str, str] = None  # type: ignore[assignment]
+    async def request_json(self, method, url, *, params):
+        assert method == "GET" and url.endswith("/x/tag/archive/tags")
+        self.tag_requests.append(params["bvid"])
+        return {"data": [{"tag_name": " 科普 "}, {}, {"tag_name": "实验"}]}
 
 
 # ──────────────────────── fixtures ────────────────────────
@@ -142,6 +145,9 @@ async def test_happy_path_with_subtitle(monkeypatch) -> None:
     orch = SummaryOrchestrator(config=config, llm=llm, pipeline=pipeline, http_client=_StubHTTP())  # type: ignore[arg-type]
     result = await orch.generate("https://www.bilibili.com/video/BV1xx411c7mD")
 
+    assert "视频标签:\n科普, 实验\n" in llm.calls[0]
+    assert "视频作者（发布者）:\nUP\n" in llm.calls[0]
+    assert result.markdown.startswith("# 测试视频 - UP\n")
     assert result.video_info is info
     assert result.used_subtitle is True
     assert "[02:30]" in result.markdown  # timestamp marker replaced without unsupported glyphs
@@ -159,7 +165,7 @@ async def test_astrbot_structured_summary_produces_stable_timestamps(monkeypatch
     info = VideoInfo(bvid="BV1structured", title="测试视频", owner_name="UP")
     _patch_get_video_info(monkeypatch, info)
     payload = {
-        "title": "测试视频 - UP",
+        "title": "测试视频 - 错误署名",
         "chapters": [
             {
                 "title": "开场",
@@ -178,12 +184,15 @@ async def test_astrbot_structured_summary_produces_stable_timestamps(monkeypatch
 
     result = await orch.generate("https://www.bilibili.com/video/BV1structured")
 
+    assert "视频作者（发布者）:\nUP\n" in llm.structured_calls[0]
+    assert result.markdown.startswith("# 测试视频 - UP\n")
     assert "## 开场 [00:00]" in result.markdown
     assert "## 结尾 [00:05]" in result.markdown
     assert "$\\frac{1}{2}$" in result.markdown
     assert "- 公式 $\\frac{1}{2}$\n- 换行后的结论" in result.markdown
     assert r"\n- 换行后的结论" not in result.markdown
     assert "⏱" not in result.markdown
+    assert "视频标签:\n科普, 实验\n" in llm.structured_calls[0]
     assert len(llm.structured_calls) == 1
     assert llm.structured_styles == ["concise"]
     assert llm.plain_calls == []
@@ -290,7 +299,7 @@ async def test_structured_and_fallback_requests_have_independent_timeouts(monkey
 @pytest.mark.asyncio
 async def test_timestamp_disabled_never_requests_structured_output(monkeypatch) -> None:
     config = PluginConfig.from_mapping({"enable_link": False})
-    info = VideoInfo(bvid="BV1plain", title="测试视频", owner_name="UP")
+    info = VideoInfo(bvid="BV1xx411c7mD", title="测试视频", owner_name="UP")
     _patch_get_video_info(monkeypatch, info)
     llm = _StructuredStubLLM(
         StructuredSummaryAttempt(arguments={}), fallback="# 测试视频\n\n普通总结"
@@ -300,7 +309,7 @@ async def test_timestamp_disabled_never_requests_structured_output(monkeypatch) 
         config=config, llm=llm, pipeline=pipeline, http_client=_StubHTTP()  # type: ignore[arg-type]
     )
 
-    result = await orch.generate("https://www.bilibili.com/video/BV1plain")
+    result = await orch.generate("https://www.bilibili.com/video/BV1xx411c7mD")
 
     assert result.markdown.startswith("# 测试视频")
     assert llm.structured_calls == []
@@ -319,6 +328,7 @@ async def test_happy_path_with_audio(monkeypatch) -> None:
     orch = SummaryOrchestrator(config=config, llm=llm, pipeline=pipeline, http_client=_StubHTTP())  # type: ignore[arg-type]
     result = await orch.generate("https://www.bilibili.com/video/BV1abc")
 
+    assert "视频标签:\npython, 教程\n" in llm.calls[0]
     assert result.used_subtitle is False
     assert pipeline.cleanup_calls == [output.audio]
 
@@ -420,4 +430,72 @@ async def test_part_cache_and_metadata_are_isolated(monkeypatch):
     assert len(llm.calls) == 2
     assert second.video_info.url == info.url + "?p=2"
     assert second.video_info.duration == 123
+    assert "当前分 P：P2" in llm.calls[1]
+    assert "当前视频时长：02:03" in llm.calls[1]
     assert first.video_info.url == info.url
+    assert second.markdown.splitlines()[0] == "# 课程 P2 二"
+    assert "视频作者（发布者）:\n（未提供）" in llm.calls[1]
+
+
+@pytest.mark.asyncio
+async def test_subtitle_tags_reach_prompt_without_extra_request(monkeypatch, tmp_path):
+    url = "https://www.bilibili.com/video/BV1xx411c7mD"
+    _patch_get_video_info(monkeypatch, None)
+    with patch("yt_dlp.YoutubeDL") as ydl:
+        ydl.return_value.__enter__.return_value.extract_info.return_value = {
+            "title": "字幕视频",
+            "uploader": "字幕发布者",
+            "tags": ["编程", "教程"],
+            "requested_subtitles": {"zh": {"data": "1\n00:00:00,000 --> 00:00:01,000\n你好"}},
+        }
+        transcript = YtDlpDownloader(tmp_path).download_subtitles(url, langs=["zh"])
+    assert transcript and transcript.raw["format"] == "srt"
+    http = _StubHTTP()
+    llm = _StubLLM()
+    orch = SummaryOrchestrator(
+        config=PluginConfig.from_mapping({}), llm=llm, http_client=http,
+        pipeline=_StubPipeline(PipelineOutput(transcript=transcript, audio=None)),
+    )
+    result = await orch.generate(url)
+    assert result.markdown.startswith("# 字幕视频 - 字幕发布者\n")
+    assert "视频作者（发布者）:\n字幕发布者\n" in llm.calls[0]
+    assert "视频标签:\n编程, 教程\n" in llm.calls[0]
+    assert http.tag_requests == []
+
+
+@pytest.mark.asyncio
+async def test_tag_timeout_does_not_block_summary(monkeypatch):
+    _patch_get_video_info(monkeypatch, None)
+
+    async def timeout(method, url, *, params):
+        assert params == {"bvid": "BV1xx411c7mD"}
+        raise TimeoutError
+
+    http = _StubHTTP()
+    monkeypatch.setattr(http, "request_json", timeout)
+    llm = _StubLLM()
+    orch = SummaryOrchestrator(
+        config=PluginConfig.from_mapping({}), llm=llm, http_client=http,
+        pipeline=_StubPipeline(_make_pipeline_output()),
+    )
+    await orch.generate("https://www.bilibili.com/video/BV1xx411c7mD?p=2")
+    assert "视频标签:" not in llm.calls[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("owner", "expected"), [("真实UP", "真实UP"), ("未知", "下载器作者")]
+)
+async def test_audio_author_precedence(monkeypatch, owner, expected):
+    info = VideoInfo(bvid="BV1xx411c7mD", title="视频 - 副标题", owner_name=owner)
+    _patch_get_video_info(monkeypatch, info)
+    output = _make_pipeline_output(with_audio=True)
+    output.audio.raw_info["uploader"] = "下载器作者"
+    llm = _StubLLM("# 错误标题 - 未知\n\n## 章节\n内容")
+    orch = SummaryOrchestrator(
+        config=PluginConfig.from_mapping({}), llm=llm, http_client=_StubHTTP(),
+        pipeline=_StubPipeline(output),
+    )
+    result = await orch.generate(info.url)
+    assert f"视频作者（发布者）:\n{expected}\n" in llm.calls[0]
+    assert result.markdown == f"# 视频 - 副标题 - {expected}\n\n## 章节\n内容"

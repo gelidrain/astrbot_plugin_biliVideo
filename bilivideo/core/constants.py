@@ -40,6 +40,7 @@ API_BASE: Final[str] = "https://api.bilibili.com"
 PASSPORT_BASE: Final[str] = "https://passport.bilibili.com"
 
 ENDPOINT_NAV: Final[str] = f"{API_BASE}/x/web-interface/nav"
+ENDPOINT_VIDEO_TAGS: Final[str] = f"{API_BASE}/x/tag/archive/tags"
 ENDPOINT_VIEW: Final[str] = f"{API_BASE}/x/web-interface/view"
 ENDPOINT_USER_INFO: Final[str] = f"{API_BASE}/x/space/wbi/acc/info"
 ENDPOINT_USER_VIDEOS: Final[str] = f"{API_BASE}/x/space/wbi/arc/search"

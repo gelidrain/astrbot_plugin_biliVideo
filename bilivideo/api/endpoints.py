@@ -16,6 +16,7 @@ from ..core.constants import (
     ENDPOINT_SEARCH_TYPE_WBI,
     ENDPOINT_USER_INFO,
     ENDPOINT_USER_VIDEOS,
+    ENDPOINT_VIDEO_TAGS,
     ENDPOINT_VIEW,
     VIDEO_INFO_CACHE_MAX,
     VIDEO_INFO_CACHE_TTL_SECONDS,
@@ -82,7 +83,7 @@ async def get_video_info(client: BilibiliHTTPClient, bvid: str) -> VideoInfo:
             desc=str(data.get("desc", "")),
             pubdate=int(data.get("pubdate", 0) or 0),
             duration=int(data.get("duration", 0) or 0),
-            owner_name=str(owner.get("name", "未知")),
+            owner_name=str(owner.get("name") or "未知"),
             owner_mid=str(owner.get("mid", "")),
             view=int(stat.get("view", 0) or 0),
             danmaku=int(stat.get("danmaku", 0) or 0),
@@ -91,6 +92,18 @@ async def get_video_info(client: BilibiliHTTPClient, bvid: str) -> VideoInfo:
         )
 
     return await _video_info_cache.get_or_set(bvid, fetch)
+
+
+async def get_video_tags(client: BilibiliHTTPClient, bvid: str) -> list[str]:
+    payload = await client.request_json("GET", ENDPOINT_VIDEO_TAGS, params={"bvid": bvid})
+    data = payload.get("data")
+    if not isinstance(data, list):
+        return []
+    return [
+        name.strip()
+        for item in data
+        if isinstance(item, dict) and isinstance(name := item.get("tag_name"), str) and name.strip()
+    ]
 
 
 async def get_uploader_info(client: BilibiliHTTPClient, mid: str) -> UploaderInfo | None:

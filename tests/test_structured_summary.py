@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bilivideo.core.types import TranscriptSegment
+from bilivideo.core.types import TranscriptSegment, VideoInfo
 from bilivideo.llm.prompts import build_prompt
 from bilivideo.llm.structured_summary import (
     StructuredSummaryError,
@@ -242,3 +242,38 @@ def test_structured_prompt_uses_integer_seconds_without_markdown_conflict() -> N
     assert "submit_video_summary" not in legacy
     assert "00:05 - 内容" in legacy
     assert "Content-[mm:ss]" in legacy
+
+
+@pytest.mark.parametrize("structured", [False, True])
+def test_video_metadata_is_bounded_and_localized(structured):
+    info = VideoInfo(
+        bvid="BV1xx411c7mD",
+        title="课程",
+        pubdate=1577835803,
+        duration=3661,
+        desc="课程资料 https://example.org/doc\n" + "讲义" * 300,
+        raw={"tname": "知识", "tname_v2": "科普"},
+        view=987654321,
+    )
+    prompt = build_prompt(
+        title=info.title, segments=(), video_info=info, structured_output=structured,
+        enable_link=True, enable_summary=False,
+    )
+    assert "发布日期（北京时间）：2020-01-01" in prompt
+    assert "当前视频时长：1:01:01" in prompt
+    assert "视频分区：科普" in prompt
+    assert "视频简介（仅供参考）：课程资料 讲义" in prompt
+    assert "example.org" not in prompt
+    assert "讲义" * 201 not in prompt
+    assert "987654321" not in prompt
+    assert "当前分 P：" not in prompt
+    assert "AI 总结" not in prompt and "ai_summary" not in prompt
+
+
+def test_empty_metadata_and_disabled_timestamps():
+    info = VideoInfo(bvid="BV1xx411c7mD", title="标题", desc="-")
+    prompt = build_prompt(title=info.title, segments=(), video_info=info, enable_link=False)
+    for label in ("发布日期", "当前视频时长", "视频简介", "视频分区", "视频标签:", "Content-["):
+        assert label not in prompt
+    assert "不输出时间戳" in prompt
+    assert "## AI 总结" in prompt

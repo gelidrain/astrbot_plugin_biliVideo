@@ -52,7 +52,7 @@ def summary_tool_parameters(
     properties: dict[str, Any] = {
         "title": {
             "type": "string",
-            "description": "视频标题和作者，不要包含 Markdown 标题符号。",
+            "description": "视频标题 - 作者名，未提供作者时只写视频标题，不要包含 Markdown 标题符号。",
         },
         "chapters": {
             "type": "array",
