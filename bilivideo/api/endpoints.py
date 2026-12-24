@@ -237,7 +237,7 @@ async def search_videos(
     )
     for endpoint, qparams in endpoint_candidates:
         try:
-            logger.debug(f"search_videos keyword={keyword} endpoint={endpoint} page={page}")
+            logger.debug(f"search_videos endpoint={endpoint} page={page}")
             candidate = await client.request_json("GET", endpoint, params=qparams)
         except BiliVideoError as exc:
             logger.warning(f"search_videos endpoint={endpoint} failed: {exc}; fallback")

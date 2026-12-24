@@ -260,7 +260,8 @@ AI 自动组合调用两个工具:`bilibili_search_list` 与 `bilibili_search_do
 启用 `enable_link` 且使用 AstrBot 内置 Provider 时,插件会在模型声明支持工具调用后要求其提交结构化章节和整数秒时间戳,并校验时间范围与章节顺序。模型或 Provider 不支持工具调用、或结构化结果校验失败时,会自动回退到原有 Markdown 提示词。`openai_compatible` 自建 Provider 始终沿用原有 Markdown 路径,不会收到工具参数。
 | `check_interval_minutes` | `600` | 定时检查间隔 |
 | `max_subscriptions` | `20` | 每个会话最大订阅数 |
-| `enable_miniapp_detect` | `false` | 自动识别群内 B 站链接 |
+| `enable_miniapp_detect` | `false` | 自动识别总开关，亦可用 `/识别开关` 切换 |
+| `detect_miniapp_cards` | `true` | 自动识别 B 站小程序卡片。QQ 官方卡片缺少链接时，用标题在 B 站搜索，仅接受返回结果中唯一的完整标题匹配。关闭后仍识别普通文本链接、短链和 BV 号 |
 | `detect_show_video_info` | `true` | 推送视频信息。关闭后不发送包含标题、封面等内容的视频信息消息，仍可自动总结 |
 | `detect_auto_summary` | `false` | 识别后自动生成总结 |
 | `detect_show_summary_tip` | `true` | 发送自动总结提示。关闭后不发送“正在生成视频总结”提示，仍会发送总结结果和错误提示 |

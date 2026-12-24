@@ -33,6 +33,29 @@ def _label(name: object) -> str:
     return name.lower().replace("_", "") if isinstance(name, str) else ""
 
 
+def miniapp_text(plain: str, raw: object) -> str:
+    """QQ Official can expose the card as Plain or only in raw_data.content."""
+    data = raw.get("raw_data", raw) if isinstance(raw, dict) else getattr(raw, "raw_data", None)
+    content = data.get("content") if isinstance(data, dict) else None
+    for text in (content, plain):
+        if isinstance(text, str) and re.search(r"\[卡片消息\]\s*小程序", text):
+            return text
+    return ""
+
+
+def bili_card_title(text: str) -> str:
+    """Read labelled lines in any order. Never use preview URLs as targets."""
+    fields = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"\s*(source|title|摘要)\s*[:：]\s*(.+)", line, re.I)
+        if match:
+            fields[match[1].lower()] = match[2].strip()
+    if fields.get("source", "").casefold() not in {"哔哩哔哩", "bilibili"}:
+        return ""
+    title = fields.get("title") or fields.get("摘要", "").removeprefix("[QQ小程序]").strip()
+    return title if 2 <= len(title) <= 256 else ""
+
+
 def inspect_qq_card(raw: object) -> QQCard | None:
     """Read the adapter's raw_data and msg_elements, including JSON inside Ark values."""
     if isinstance(raw, dict):

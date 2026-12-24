@@ -157,6 +157,7 @@ class PluginConfig:
 
     # auto detect --------------------------------------------------------
     enable_miniapp_detect: bool = False
+    detect_miniapp_cards: bool = True
     detect_show_video_info: bool = True
     detect_show_cover: bool = True
     detect_show_uploader: bool = True
@@ -253,6 +254,9 @@ class PluginConfig:
             platform_prefix=_coerce_str(flat.get("platform_prefix"), d("platform_prefix")),
             enable_miniapp_detect=_coerce_bool(
                 flat.get("enable_miniapp_detect"), d("enable_miniapp_detect")
+            ),
+            detect_miniapp_cards=_coerce_bool(
+                flat.get("detect_miniapp_cards"), d("detect_miniapp_cards")
             ),
             detect_show_video_info=_coerce_bool(
                 flat.get("detect_show_video_info"), d("detect_show_video_info")

@@ -162,3 +162,62 @@ async def test_qq_official_card_debug_and_resolution(monkeypatch, target):
         fetch.assert_awaited_once_with(http, bvid)
         assert "target_source=none" not in logs
     assert http.follow_redirect.await_count == int(target == "json")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("title", "query", "raw_only"), [
+    ("以防你不知道，Codex 给 xQc 做了专属彩蛋", "以防你不知道", True),
+    ("【谷谷歌歌】美国也有自己的梁文峰和梁文谷，谷歌上线谷哥峰哥时段，"
+     "我看谷歌和深度求索真是一对苦命鸳鸯，谷歌 Gemini 提升闲时可用额度，谷哥时段畅享更多额度。",
+     "【谷谷歌歌】美国也有自己的梁文峰和梁文谷", False),
+])
+async def test_qq_title_card(monkeypatch, title, query, raw_only):
+    fields = [f"title: {title}", "preview: https://qq.ugcimg.cn/BVabcdefghij", "source: 哔哩哔哩"]
+    text = "\n".join(["[卡片消息] 小程序", f"摘要: [QQ小程序]{title}",
+                      *(fields if raw_only else reversed(fields))])
+    event = SimpleNamespace(message_str=text)
+    if raw_only:
+        event.message_obj = SimpleNamespace(message=[SimpleNamespace(type="at")],
+                                            raw_message=SimpleNamespace(raw_data={"content": text}))
+    match = SimpleNamespace(bvid="BV1LFUSzTEwo", title=title.replace(" ", ""))
+    other = SimpleNamespace(bvid="BV1CjUmz2Ez7", title=title + "续集")
+    search = AsyncMock(return_value=SimpleNamespace(results=[other, match]))
+    fetch = AsyncMock(side_effect=BiliVideoError("stop"))
+    monkeypatch.setattr(auto_detect, "search_videos", search)
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+    services = SimpleNamespace(config=PluginConfig.from_mapping({}), enable_miniapp_detect=True,
+                               http_client=Mock(), logger=Mock())
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    search.assert_awaited_once_with(services.http_client, query)
+    fetch.assert_awaited_once_with(services.http_client, match.bvid)
+
+    other.title = title
+    fetch.reset_mock()
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    fetch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_miniapp_switch_and_source(monkeypatch):
+    bvid = "BV1LFUSzTEwo"
+    search = AsyncMock()
+    fetch = AsyncMock(side_effect=BiliVideoError("stop"))
+    monkeypatch.setattr(auto_detect, "search_videos", search)
+    monkeypatch.setattr(auto_detect, "get_video_info", fetch)
+    services = SimpleNamespace(config=PluginConfig.from_mapping({}), enable_miniapp_detect=True,
+                               http_client=Mock(), logger=Mock())
+    text = "[卡片消息] 小程序\nsource: 其他\ntitle: 测试标题"
+    event = SimpleNamespace(message_str=text)
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    services.config = PluginConfig.from_mapping({"detect": {"detect_miniapp_cards": False}})
+    event.message_str = text.replace("其他", "哔哩哔哩")
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    event.message_str = ""
+    event.message_obj = SimpleNamespace(raw_message={"raw_data": {"ark": {"bvid": bvid}}})
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    search.assert_not_awaited()
+    fetch.assert_not_awaited()
+    event.message_str = "https://www.bilibili.com/video/" + bvid
+    event.message_obj.raw_message = {"raw_data": {"content": event.message_str}}
+    assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
+    fetch.assert_awaited_once_with(services.http_client, bvid)

@@ -14,10 +14,14 @@ clear stages:
 
 from __future__ import annotations
 
+import html
+import re
+import unicodedata
 from collections.abc import AsyncIterator
 
 from ..access.control import is_allowed
-from ..api.endpoints import get_video_info
+from ..api.endpoints import get_video_info, search_videos
+from ..core.constants import BV_REGEX
 from ..core.exceptions import BiliVideoError, NoUsableSubtitles
 from ..messaging.builders import format_video_summary_lines
 from ..parsing.message_router import (
@@ -26,7 +30,7 @@ from ..parsing.message_router import (
     url_from_card,
     url_from_raw_payload,
 )
-from ..parsing.qq_card import QQCard, inspect_qq_card
+from ..parsing.qq_card import QQCard, bili_card_title, inspect_qq_card, miniapp_text
 from ..parsing.triggers import TriggerSet
 from ..parsing.url_extractor import (
     extract_long_url,
@@ -71,6 +75,14 @@ async def handle_auto_detect(
 
     # An @mention can be the only visible component of a QQ Official card.
     card = inspect_qq_card(ctx.raw_payload)
+    text_card = miniapp_text(ctx.plain_text, ctx.raw_payload)
+    if not services.config.detect_miniapp_cards:
+        if text_card or ctx.json_card_text or url_from_card(ctx.plain_text):
+            return
+        if card and card.target and card.source != "raw_data.content":
+            return
+        if not card and url_from_raw_payload(ctx.raw_payload):
+            return
     hint = TriggerSet.has_bilibili_hint(ctx.plain_text)
     if card and services.config.debug_mode and (
         hint or card.target or ctx.json_card_text or "小程序" in ctx.plain_text
@@ -80,10 +92,16 @@ async def handle_auto_detect(
         services.logger.debug(
             f"QQ card fields=[{fields}] target_source={card.source} truncated={card.truncated}"
         )
-    if ctx.has_at and not ctx.json_card_text and not hint and not (card and card.target):
+    if ctx.has_at and not text_card and not ctx.json_card_text and not hint and not (card and card.target):
         return
 
-    key = await _resolve_video_key(services, ctx, allow_full_text=not ctx.is_reply, card=card)
+    key = await _resolve_video_key(
+        services, ctx, allow_full_text=not ctx.is_reply, card=card, text_card=bool(text_card)
+    )
+    if not key and text_card and not ctx.is_reply:
+        title = bili_card_title(text_card)
+        if title:
+            key = await _search_card_title(services, title)
     if not key:
         if card and (hint or card.target or ctx.json_card_text):
             services.logger.debug("QQ card: no video key resolved")
@@ -132,18 +150,54 @@ async def handle_auto_detect(
 # ──────────────────────────── helpers ──────────────────────────────
 
 
+def _normalize_title(title: str) -> str:
+    return "".join(unicodedata.normalize("NFKC", html.unescape(title)).casefold().split())
+
+
+async def _search_card_title(services: BiliVideoServices, title: str) -> str | None:
+    # Long queries and mixed-language titles can give zero results on Bilibili.
+    clause = re.split(r"[，,。！？!?]", title, maxsplit=1)[0].strip()
+    queries = [title[:30]]
+    if 6 <= len(clause) < len(queries[0]):
+        queries.insert(0, clause)
+    expected = _normalize_title(title)
+    for query in queries:
+        try:
+            result = await search_videos(services.http_client, query)
+        except BiliVideoError:
+            services.logger.debug("QQ card title search failed")
+            return None
+        if not result:
+            return None
+        matches = {
+            item.bvid for item in result.results
+            if _normalize_title(item.title) == expected and BV_REGEX.fullmatch(item.bvid)
+        }
+        if matches:
+            if len(matches) == 1:
+                return matches.pop()
+            services.logger.debug("QQ card title search ambiguous")
+            return None
+    services.logger.debug("QQ card title search found no exact match")
+    return None
+
+
 async def _resolve_video_key(
     services: BiliVideoServices,
     ctx,
     *,
     allow_full_text: bool,
     card: QQCard | None = None,
+    text_card: bool = False,
 ) -> str | None:
     """Run the resolution waterfall: card → JSON in raw → text → short URL."""
 
     # 1. JSON card from raw payload
     bili_url = card.target if card else url_from_raw_payload(ctx.raw_payload)
-    if card and card.source == "raw_data.content" and bili_url and bili_url in ctx.plain_text:
+    if (
+        not text_card and card and card.source == "raw_data.content"
+        and bili_url and bili_url in ctx.plain_text
+    ):
         # Preserve ordinary text ordering and avoid retrying a failed short link.
         bili_url = None
 
@@ -155,6 +209,9 @@ async def _resolve_video_key(
     if not card and not bili_url and ctx.raw_message.strip().startswith("{"):
         bili_url = url_from_card(ctx.raw_message)
 
+    if text_card and not bili_url:
+        bili_url = extract_long_url(ctx.plain_text) or extract_short_url(ctx.plain_text)
+
     if bili_url:
         key = extract_video_key(bili_url)
         if key:
@@ -165,6 +222,10 @@ async def _resolve_video_key(
                 key = extract_video_key(resolved)
                 if key:
                     return key
+
+    # Preview tokens and titles in a rendered card are not user-entered IDs.
+    if text_card:
+        return None
 
     # QQ message IDs can contain BV-like tokens. Only accept bare IDs in user text.
     key = extract_video_key(ctx.plain_text)
