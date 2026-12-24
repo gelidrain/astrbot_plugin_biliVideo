@@ -71,19 +71,29 @@ def extract_bvid(text: str) -> str | None:
     return match.group(0) if match else None
 
 
-def extract_video_key(text: str) -> str | None:
-    """BV plus a validated part number, without tracking parameters."""
+_AV_URL = re.compile(
+    r"https?://(?:(?:www|m)\.)?bilibili\.com/video/(av[1-9][0-9]{0,18})(?![a-z0-9_])",
+    re.IGNORECASE,
+)
+
+
+def extract_video_key(text: str, *, allow_av_url: bool = False) -> str | None:
+    """Extract a BV ID or optionally a linked AV ID, preserving the part number."""
     match = BV_REGEX.search(text or "")
+    if allow_av_url:
+        av = _AV_URL.search(text or "")
+        if av and (not match or av.start() < match.start()):
+            match = av
     if not match:
         return None
-    bvid = match.group()
+    video_id = match[1].lower() if match.re is _AV_URL else match.group()
     suffix = re.match(r"/?\?([^\s#<>\"']*)", text[match.end():])
     if suffix:
         query = urllib.parse.parse_qs(_clean_url_token(suffix[1]).replace("&amp;", "&"))
         part = query.get("p", [""])[-1]
         if re.fullmatch(r"[0-9]{1,9}", part) and int(part) > 1:
-            return f"{bvid}?p={int(part)}"
-    return bvid
+            return f"{video_id}?p={int(part)}"
+    return video_id
 
 
 def extract_uid(text: str) -> str | None:

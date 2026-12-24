@@ -221,3 +221,25 @@ async def test_miniapp_switch_and_source(monkeypatch):
     event.message_obj.raw_message = {"raw_data": {"content": event.message_str}}
     assert [m async for m in auto_detect.handle_auto_detect(services, event)] == []
     fetch.assert_awaited_once_with(services.http_client, bvid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["", "/?share_source=copy_web&p=2"])
+async def test_app_av_share(monkeypatch, suffix):
+    from bilivideo.api import endpoints
+
+    monkeypatch.setattr(endpoints, "_video_info_cache", endpoints.LRUTTLCache(max_size=8, ttl_seconds=60))
+    request = AsyncMock(return_value={"data": {"bvid": "BV1xx411c7mD", "title": "分享"}})
+    run = AsyncMock(side_effect=BiliVideoError("stop", user_message="结束"))
+    services = SimpleNamespace(
+        config=PluginConfig.from_mapping({"detect": {"detect_auto_summary": True,
+                                                     "detect_show_video_info": False}}),
+        enable_miniapp_detect=True, logger=Mock(), http_client=SimpleNamespace(request_json=request),
+        inflight=SimpleNamespace(run=run),
+    )
+    event = SimpleNamespace(
+        message_str="https://www.bilibili.com/video/av117837863586424" + suffix, plain_result=str,
+    )
+    assert [msg async for msg in auto_detect.handle_auto_detect(services, event)] == [TIP, "结束"]
+    assert request.await_args.kwargs["params"] == {"aid": "117837863586424"}
+    assert run.await_args.args[0] == "BV1xx411c7mD" + ("?p=2" if suffix else "")

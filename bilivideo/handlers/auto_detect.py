@@ -107,10 +107,12 @@ async def handle_auto_detect(
             services.logger.debug("QQ card: no video key resolved")
         return
 
-    bvid = key.partition("?")[0]
-    services.logger.debug(f"auto-detect resolved bvid={bvid}")
+    video_id, separator, query = key.partition("?")
+    id_type = "aid" if video_id.startswith("av") else "bvid"
+    services.logger.debug(f"auto-detect resolved {id_type}={video_id}")
     try:
-        info = await get_video_info(services.http_client, bvid)
+        info = await get_video_info(services.http_client, video_id)
+        key = info.bvid + separator + query
         info = info.for_key(key)
     except BiliVideoError as exc:
         services.logger.warning(f"video info fetch failed: {exc}")
@@ -213,13 +215,13 @@ async def _resolve_video_key(
         bili_url = extract_long_url(ctx.plain_text) or extract_short_url(ctx.plain_text)
 
     if bili_url:
-        key = extract_video_key(bili_url)
+        key = extract_video_key(bili_url, allow_av_url=True)
         if key:
             return key
         if is_bilibili_domain(bili_url):
             resolved = await services.http_client.follow_redirect(bili_url)
             if resolved:
-                key = extract_video_key(resolved)
+                key = extract_video_key(resolved, allow_av_url=True)
                 if key:
                     return key
 
@@ -228,7 +230,7 @@ async def _resolve_video_key(
         return None
 
     # QQ message IDs can contain BV-like tokens. Only accept bare IDs in user text.
-    key = extract_video_key(ctx.plain_text)
+    key = extract_video_key(ctx.plain_text, allow_av_url=True)
     if key:
         return key
 
@@ -236,13 +238,13 @@ async def _resolve_video_key(
     if not card and not short_url and allow_full_text:
         long_url = extract_long_url(ctx.raw_message)
         if long_url:
-            key = extract_video_key(long_url)
+            key = extract_video_key(long_url, allow_av_url=True)
             if key:
                 return key
         short_url = extract_short_url(ctx.raw_message)
     if short_url:
         resolved = await services.http_client.follow_redirect(short_url)
         if resolved:
-            return extract_video_key(resolved)
+            return extract_video_key(resolved, allow_av_url=True)
 
     return None

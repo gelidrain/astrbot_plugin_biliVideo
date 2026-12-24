@@ -72,7 +72,8 @@ async def get_video_info(client: BilibiliHTTPClient, bvid: str) -> VideoInfo:
     """Fetch /x/web-interface/view, returning a typed `VideoInfo`."""
 
     async def fetch() -> VideoInfo:
-        payload = await client.request_json("GET", ENDPOINT_VIEW, params={"bvid": bvid})
+        params = {"aid": bvid[2:]} if re.fullmatch(r"av[0-9]+", bvid) else {"bvid": bvid}
+        payload = await client.request_json("GET", ENDPOINT_VIEW, params=params)
         data = payload.get("data") or {}
         owner = data.get("owner") or {}
         stat = data.get("stat") or {}
